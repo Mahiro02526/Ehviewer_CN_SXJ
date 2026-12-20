@@ -56,12 +56,25 @@ class PagedPageAdapter(
     private var spreads: List<SpreadLayoutPlanner.SpreadItem> = emptyList()
     private val pageStates = SparseArray<PageState>()
     private val widePages = HashSet<Int>()
+    private var attachedRecyclerView: RecyclerView? = null
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        attachedRecyclerView = recyclerView
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        if (attachedRecyclerView === recyclerView) {
+            attachedRecyclerView = null
+        }
+        super.onDetachedFromRecyclerView(recyclerView)
+    }
 
     var isRtl: Boolean = false
         set(value) {
             if (field != value) {
                 field = value
-                notifyDataSetChanged()
+                safeNotifyDataSetChanged()
             }
         }
 
@@ -71,7 +84,7 @@ class PagedPageAdapter(
             val safe = value.coerceAtLeast(0)
             if (field != safe) {
                 field = safe
-                notifyDataSetChanged()
+                safeNotifyDataSetChanged()
             }
         }
 
@@ -83,7 +96,7 @@ class PagedPageAdapter(
 
     fun updateSpreads(newSpreads: List<SpreadLayoutPlanner.SpreadItem>) {
         spreads = newSpreads
-        notifyDataSetChanged()
+        safeNotifyDataSetChanged()
     }
 
     fun getSpreadAt(position: Int): SpreadLayoutPlanner.SpreadItem? = spreads.getOrNull(position)
@@ -191,15 +204,42 @@ class PagedPageAdapter(
         }
     }
 
+    private fun safeNotifyDataSetChanged() {
+        val rv = attachedRecyclerView
+        if (rv != null && rv.isComputingLayout) {
+            rv.post {
+                if (attachedRecyclerView === rv) {
+                    safeNotifyDataSetChanged()
+                }
+            }
+            return
+        }
+        notifyDataSetChanged()
+    }
+
+    private fun safeNotifyItemChanged(position: Int, payload: Any? = null) {
+        val rv = attachedRecyclerView
+        if (rv != null && rv.isComputingLayout) {
+            rv.post {
+                if (attachedRecyclerView === rv && position in 0 until itemCount) {
+                    safeNotifyItemChanged(position, payload)
+                }
+            }
+            return
+        }
+        if (position !in 0 until itemCount) return
+        if (payload != null) {
+            notifyItemChanged(position, payload)
+        } else {
+            notifyItemChanged(position)
+        }
+    }
+
     private fun notifySpreadContaining(pageIndex: Int, payload: Any?) {
         if (spreads.isEmpty()) return
         val spreadPos = SpreadLayoutPlanner.spreadPositionForPage(spreads, pageIndex)
         if (spreadPos in spreads.indices && spreads[spreadPos].containsPage(pageIndex)) {
-            if (payload != null) {
-                notifyItemChanged(spreadPos, payload)
-            } else {
-                notifyItemChanged(spreadPos)
-            }
+            safeNotifyItemChanged(spreadPos, payload)
         }
     }
 

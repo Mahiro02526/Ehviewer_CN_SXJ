@@ -53,9 +53,68 @@ class WebtoonPageAdapter(
 
     private val pageStates = SparseArray<PageState>()
     private val cachedAspectRatios = SparseArray<Float>() // height / width
+    private var attachedRecyclerView: RecyclerView? = null
 
     init {
         setHasStableIds(true)
+    }
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        attachedRecyclerView = recyclerView
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        if (attachedRecyclerView === recyclerView) {
+            attachedRecyclerView = null
+        }
+        super.onDetachedFromRecyclerView(recyclerView)
+    }
+
+    private fun safeNotifyDataSetChanged() {
+        val rv = attachedRecyclerView
+        if (rv != null && rv.isComputingLayout) {
+            rv.post {
+                if (attachedRecyclerView === rv) {
+                    safeNotifyDataSetChanged()
+                }
+            }
+            return
+        }
+        notifyDataSetChanged()
+    }
+
+    private fun safeNotifyItemChanged(position: Int, payload: Any? = null) {
+        val rv = attachedRecyclerView
+        if (rv != null && rv.isComputingLayout) {
+            rv.post {
+                if (attachedRecyclerView === rv && position in 0 until pageCount) {
+                    safeNotifyItemChanged(position, payload)
+                }
+            }
+            return
+        }
+        if (position !in 0 until pageCount) return
+        if (payload != null) {
+            notifyItemChanged(position, payload)
+        } else {
+            notifyItemChanged(position)
+        }
+    }
+
+    private fun safeNotifyItemRangeChanged(start: Int, count: Int) {
+        val rv = attachedRecyclerView
+        if (rv != null && rv.isComputingLayout) {
+            rv.post {
+                if (attachedRecyclerView === rv && pageCount > 0) {
+                    safeNotifyItemRangeChanged(0, pageCount)
+                }
+            }
+            return
+        }
+        if (start >= 0 && count > 0 && start + count <= pageCount) {
+            notifyItemRangeChanged(start, count)
+        }
     }
 
     override fun getItemId(position: Int): Long = position.toLong()
@@ -66,7 +125,7 @@ class WebtoonPageAdapter(
         if (widthPx > 0 && widthPx != containerWidthPx) {
             containerWidthPx = widthPx
             if (pageCount > 0) {
-                notifyItemRangeChanged(0, pageCount)
+                safeNotifyItemRangeChanged(0, pageCount)
             }
         }
     }
@@ -75,7 +134,7 @@ class WebtoonPageAdapter(
         if (intervalPx != pageIntervalPx) {
             pageIntervalPx = intervalPx.coerceAtLeast(0)
             if (pageCount > 0) {
-                notifyItemRangeChanged(0, pageCount)
+                safeNotifyItemRangeChanged(0, pageCount)
             }
         }
     }
@@ -89,7 +148,7 @@ class WebtoonPageAdapter(
             }
         }
         pageCount = safeCount
-        notifyDataSetChanged()
+        safeNotifyDataSetChanged()
     }
 
     fun setPageWait(index: Int) {
@@ -97,7 +156,7 @@ class WebtoonPageAdapter(
         val current = pageStates.get(index)
         if (current is PageState.Ready) return
         pageStates.put(index, PageState.Loading(-1f))
-        notifyItemChanged(index, PAYLOAD_PROGRESS)
+        safeNotifyItemChanged(index, PAYLOAD_PROGRESS)
     }
 
     fun setPagePercent(index: Int, percent: Float) {
@@ -105,7 +164,7 @@ class WebtoonPageAdapter(
         val current = pageStates.get(index)
         if (current is PageState.Ready) return
         pageStates.put(index, PageState.Loading(percent.coerceIn(0f, 1f)))
-        notifyItemChanged(index, PAYLOAD_PROGRESS)
+        safeNotifyItemChanged(index, PAYLOAD_PROGRESS)
     }
 
     fun setPageReady(index: Int, wrapper: ImageWrapper) {
@@ -121,14 +180,14 @@ class WebtoonPageAdapter(
             cachedAspectRatios.put(index, wrapper.height.toFloat() / wrapper.width.toFloat())
         }
         pageStates.put(index, PageState.Ready(wrapper))
-        notifyItemChanged(index)
+        safeNotifyItemChanged(index)
     }
 
     fun setPageError(index: Int, errorMessage: String) {
         if (index < 0 || index >= pageCount) return
         releaseStateAt(index)
         pageStates.put(index, PageState.Error(errorMessage))
-        notifyItemChanged(index)
+        safeNotifyItemChanged(index)
     }
 
     fun evictPages(indices: List<Int>) {
@@ -137,7 +196,7 @@ class WebtoonPageAdapter(
             if (state is PageState.Ready) {
                 animationScheduler.unregister(index)
                 releaseStateAt(index)
-                notifyItemChanged(index)
+                safeNotifyItemChanged(index)
             }
         }
     }
@@ -146,7 +205,7 @@ class WebtoonPageAdapter(
         animationScheduler.unregister(index)
         releaseStateAt(index)
         if (index in 0 until pageCount) {
-            notifyItemChanged(index)
+            safeNotifyItemChanged(index)
         }
     }
 
