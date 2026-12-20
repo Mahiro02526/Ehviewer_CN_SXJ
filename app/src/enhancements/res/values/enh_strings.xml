@@ -2,7 +2,18 @@
 <resources>
     <string name="enh_reader_loading_gallery">Loading gallery…</string>
     <string name="enh_reader_retry_page">Retry</string>
-    <string name="enh_reader_modern_webtoon_engine">Modern multi-GIF vertical reader</string>
+    <string name="enh_reader_modern_webtoon_engine">Modern multi-GIF reader (all modes)</string>
+    <string name="enh_reader_dual_page_mode">Dual-page spread</string>
+    <string name="enh_reader_dual_page_cover_offset">Standalone cover page (dual-page)</string>
+    <string name="enh_reader_max_concurrent_gifs">Max concurrent GIFs: %1$d</string>
+    <string name="enh_reader_jump_title">Jump to Page</string>
+    <string name="enh_reader_jump_summary">Current page %1$d of %2$d</string>
+
+    <string-array name="enh_dual_page_entries">
+        <item>Off</item>
+        <item>Auto (Landscape)</item>
+        <item>Always on</item>
+    </string-array>
 
     <string name="enh_preview_detail_total_more">%1$d images · View all previews</string>
     <string name="enh_preview_detail_total_single">%1$d images · All previews shown</string>

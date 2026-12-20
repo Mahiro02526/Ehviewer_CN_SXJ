@@ -5,7 +5,8 @@ import com.hippo.lib.glgallery.GalleryView
 
 /**
  * Narrow seam abstracting a reader engine inside GalleryActivity so the legacy OpenGL
- * GalleryView and the new Modern Reader can coexist with minimal upstream diff.
+ * GalleryView and the unified Modern Reader (Vertical/Webtoon + LTR/RTL/Dual-Page)
+ * coexist with minimal upstream diff.
  */
 interface ReaderHost {
 
@@ -22,6 +23,8 @@ interface ReaderHost {
 
     fun setCurrentPage(index: Int)
 
+    fun refreshPage(index: Int)
+
     fun pageLeft()
 
     fun pageRight()
@@ -34,7 +37,13 @@ interface ReaderHost {
 
     fun setPageInterval(pagerIntervalPx: Int, scrollIntervalPx: Int)
 
+    fun setMaxConcurrentGifAnimations(maxConcurrent: Int)
+
+    fun setDualPageConfig(dualPageEnabled: Boolean, coverOffset: Boolean)
+
     fun onGenericMotion(event: MotionEvent): Boolean
 
-    fun isModernWebtoonEngine(): Boolean
+    fun isModernEngine(): Boolean
+
+    fun isVerticalEngine(): Boolean
 }

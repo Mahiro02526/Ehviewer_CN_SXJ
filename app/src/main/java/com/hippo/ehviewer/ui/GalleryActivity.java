@@ -72,10 +72,12 @@ import com.hippo.content.FileProvider;
 import com.hippo.ehviewer.AppConfig;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
-// [ENHANCEMENT] Pluggable Modern Reader seam
+// [ENHANCEMENT] Pluggable Modern Reader seam (Vertical + Paged LTR/RTL/Dual-Page + HUD Jump)
 import com.hippo.ehviewer.enhancements.EnhancementSettings;
 import com.hippo.ehviewer.enhancements.reader.LegacyGlReaderHost;
+import com.hippo.ehviewer.enhancements.reader.PagedModernReaderHost;
 import com.hippo.ehviewer.enhancements.reader.ReaderHost;
+import com.hippo.ehviewer.enhancements.reader.ReaderJumpDialog;
 import com.hippo.ehviewer.enhancements.reader.WebtoonModernReaderHost;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
@@ -383,12 +385,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             startPage = mCurrentIndex;
         }
 
-        // [ENHANCEMENT] Route vertical/webtoon reading to Modern Multi-GIF Reader when enabled
+        // [ENHANCEMENT] Route all reading modes to Modern Multi-GIF Reader when enabled (Legacy GL as fallback)
         int readingDirection = Settings.getReadingDirection();
-        boolean useModernWebtoon = readingDirection == GalleryView.LAYOUT_TOP_TO_BOTTOM
-                && EnhancementSettings.isModernWebtoonReaderEnabled(this);
+        boolean useModernEngine = EnhancementSettings.isModernReaderEnabled(this);
 
-        if (!useModernWebtoon && !isEglAvailable()) {
+        if (!useModernEngine && !isEglAvailable()) {
             mGalleryProvider.stop();
             showGlFallbackView();
             return;
@@ -396,67 +397,84 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
         setContentView(R.layout.activity_gallery);
         Resources resources = getResources();
+        int pagerInterval = Settings.getShowPageInterval()
+                ? resources.getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0;
         int scrollInterval = Settings.getShowPageInterval()
                 ? resources.getDimensionPixelOffset(R.dimen.gallery_scroll_interval) : 0;
 
-        if (useModernWebtoon) {
+        if (useModernEngine) {
             View glRoot = ViewUtils.$$(this, R.id.gl_root_view);
             glRoot.setVisibility(View.GONE);
             FrameLayout modernContainer = (FrameLayout) ViewUtils.$$(this, R.id.enh_reader_container);
-            mReaderHost = new WebtoonModernReaderHost(
-                    this,
-                    modernContainer,
-                    mGalleryProvider,
-                    startPage,
-                    scrollInterval,
-                    new WebtoonModernReaderHost.Callbacks() {
-                        @Override
-                        public void onUpdateSize(int size) {
-                            NotifyTask task = mNotifyTaskPool.pop();
-                            if (task == null) {
-                                task = new NotifyTask();
-                            }
-                            task.setData(NotifyTask.KEY_SIZE, size);
-                            SimpleHandler.getInstance().post(task);
-                        }
-
-                        @Override
-                        public void onUpdateCurrentIndex(int index) {
-                            GalleryActivity.this.onUpdateCurrentIndex(index);
-                        }
-
-                        @Override
-                        public void onTapSliderArea() {
-                            GalleryActivity.this.onTapSliderArea();
-                        }
-
-                        @Override
-                        public void onTapMenuArea() {
-                            GalleryActivity.this.onTapMenuArea();
-                        }
-
-                        @Override
-                        public void onLongPressPage(int index) {
-                            GalleryActivity.this.onLongPressPage(index);
-                        }
-
-                        @Override
-                        public void onAutoTransferDone() {
-                            GalleryActivity.this.onAutoTransferDone();
-                        }
-
-                        @Override
-                        public void onRequestEngineSwitch(int newLayoutMode) {
-                            recreate();
-                        }
+            WebtoonModernReaderHost.Callbacks modernCallbacks = new WebtoonModernReaderHost.Callbacks() {
+                @Override
+                public void onUpdateSize(int size) {
+                    NotifyTask task = mNotifyTaskPool.pop();
+                    if (task == null) {
+                        task = new NotifyTask();
                     }
-            );
+                    task.setData(NotifyTask.KEY_SIZE, size);
+                    SimpleHandler.getInstance().post(task);
+                }
+
+                @Override
+                public void onUpdateCurrentIndex(int index) {
+                    GalleryActivity.this.onUpdateCurrentIndex(index);
+                }
+
+                @Override
+                public void onTapSliderArea() {
+                    GalleryActivity.this.onTapSliderArea();
+                }
+
+                @Override
+                public void onTapMenuArea() {
+                    GalleryActivity.this.onTapMenuArea();
+                }
+
+                @Override
+                public void onLongPressPage(int index) {
+                    GalleryActivity.this.onLongPressPage(index);
+                }
+
+                @Override
+                public void onAutoTransferDone() {
+                    GalleryActivity.this.onAutoTransferDone();
+                }
+
+                @Override
+                public void onRequestEngineSwitch(int newLayoutMode) {
+                    recreate();
+                }
+            };
+            if (readingDirection == GalleryView.LAYOUT_TOP_TO_BOTTOM) {
+                mReaderHost = new WebtoonModernReaderHost(
+                        this,
+                        modernContainer,
+                        mGalleryProvider,
+                        startPage,
+                        scrollInterval,
+                        modernCallbacks
+                );
+            } else {
+                mReaderHost = new PagedModernReaderHost(
+                        this,
+                        modernContainer,
+                        mGalleryProvider,
+                        readingDirection,
+                        startPage,
+                        pagerInterval,
+                        EnhancementSettings.isDualPageActiveForOrientation(this),
+                        EnhancementSettings.isDualPageCoverOffset(this),
+                        modernCallbacks
+                );
+            }
             modernContainer.setOnGenericMotionListener((v, ev) ->
                     mReaderHost != null && mReaderHost.onGenericMotion(ev));
         } else {
             mGLRootView = (GLRootView) ViewUtils.$$(this, R.id.gl_root_view);
             mGalleryAdapter = new GalleryAdapter(mGLRootView, mGalleryProvider);
-            mGalleryView = new GalleryView.Builder(this, mGalleryAdapter).setListener(this).setLayoutMode(readingDirection).setScaleMode(Settings.getPageScaling()).setStartPosition(Settings.getStartPosition()).setStartPage(startPage).setBackgroundColor(AttrResources.getAttrColor(this, android.R.attr.colorBackground)).setEdgeColor(AttrResources.getAttrColor(this, R.attr.colorEdgeEffect) & 0xffffff | 0x33000000).setPagerInterval(Settings.getShowPageInterval() ? resources.getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0).setScrollInterval(scrollInterval).setPageMinHeight(resources.getDimensionPixelOffset(R.dimen.gallery_page_min_height)).setPageInfoInterval(resources.getDimensionPixelOffset(R.dimen.gallery_page_info_interval)).setProgressColor(ResourcesUtils.getAttrColor(this, androidx.appcompat.R.attr.colorPrimary)).setProgressSize(resources.getDimensionPixelOffset(R.dimen.gallery_progress_size)).setPageTextColor(AttrResources.getAttrColor(this, android.R.attr.textColorSecondary)).setPageTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_page_text_size)).setPageTextTypeface(Typeface.DEFAULT).setErrorTextColor(resources.getColor(R.color.red_500, null)).setErrorTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_error_text_size)).setDefaultErrorString(resources.getString(R.string.error_unknown)).setEmptyString(resources.getString(R.string.error_empty)).build();
+            mGalleryView = new GalleryView.Builder(this, mGalleryAdapter).setListener(this).setLayoutMode(readingDirection).setScaleMode(Settings.getPageScaling()).setStartPosition(Settings.getStartPosition()).setStartPage(startPage).setBackgroundColor(AttrResources.getAttrColor(this, android.R.attr.colorBackground)).setEdgeColor(AttrResources.getAttrColor(this, R.attr.colorEdgeEffect) & 0xffffff | 0x33000000).setPagerInterval(pagerInterval).setScrollInterval(scrollInterval).setPageMinHeight(resources.getDimensionPixelOffset(R.dimen.gallery_page_min_height)).setPageInfoInterval(resources.getDimensionPixelOffset(R.dimen.gallery_page_info_interval)).setProgressColor(ResourcesUtils.getAttrColor(this, androidx.appcompat.R.attr.colorPrimary)).setProgressSize(resources.getDimensionPixelOffset(R.dimen.gallery_progress_size)).setPageTextColor(AttrResources.getAttrColor(this, android.R.attr.textColorSecondary)).setPageTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_page_text_size)).setPageTextTypeface(Typeface.DEFAULT).setErrorTextColor(resources.getColor(R.color.red_500, null)).setErrorTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_error_text_size)).setDefaultErrorString(resources.getString(R.string.error_unknown)).setEmptyString(resources.getString(R.string.error_empty)).build();
             mGLRootView.setContentPane(mGalleryView);
             mGLRootView.setOnGenericMotionListener(this::onGenericMotion);
             mGalleryProvider.setListener(mGalleryAdapter);
@@ -469,7 +487,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                         recreate();
                         return kotlin.Unit.INSTANCE;
                     },
-                    () -> EnhancementSettings.isModernWebtoonReaderEnabled(GalleryActivity.this),
+                    () -> EnhancementSettings.isModernReaderEnabled(GalleryActivity.this),
                     () -> kotlin.Unit.INSTANCE
             );
         }
@@ -504,6 +522,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mSeekBar = (ReversibleSeekBar) ViewUtils.$$(mSeekBarPanel, R.id.seek_bar);
         mSeekBar.setOnSeekBarChangeListener(this);
         mAutoTransferPanel.setOnClickListener(this::autoRead);
+        // [ENHANCEMENT] Tap progress badge or SeekBar endpoints to jump directly by page number
+        mProgress.setOnClickListener(v -> openReaderJumpDialog());
+        mLeftText.setOnClickListener(v -> openReaderJumpDialog());
+        mRightText.setOnClickListener(v -> openReaderJumpDialog());
 
         mSize = mGalleryProvider.size();
         mCurrentIndex = startPage;
@@ -666,6 +688,43 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (mReaderHost != null) {
             mReaderHost.onTrimMemory(level);
         }
+    }
+
+    // [ENHANCEMENT] Live-update Auto-Landscape Dual-Page mode on orientation change
+    @Override
+    public void onConfigurationChanged(@NonNull android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (mReaderHost != null) {
+            mReaderHost.setDualPageConfig(
+                    EnhancementSettings.isDualPageActiveForOrientation(this),
+                    EnhancementSettings.isDualPageCoverOffset(this)
+            );
+        }
+    }
+
+    // [ENHANCEMENT] Direct numeric page-jump dialog from Reader HUD
+    private void openReaderJumpDialog() {
+        if (mSize <= 0 || mReaderHost == null) {
+            return;
+        }
+        SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable);
+        ReaderJumpDialog.show(
+                this,
+                mSize,
+                mCurrentIndex,
+                targetIndex -> {
+                    if (mReaderHost != null) {
+                        mReaderHost.setCurrentPage(targetIndex);
+                    }
+                    return kotlin.Unit.INSTANCE;
+                },
+                () -> {
+                    if (mSeekBarPanel != null && mSeekBarPanel.getVisibility() == View.VISIBLE) {
+                        SimpleHandler.getInstance().postDelayed(mHideSliderRunnable, HIDE_SLIDER_DELAY);
+                    }
+                    return kotlin.Unit.INSTANCE;
+                }
+        );
     }
 
     @Override
@@ -1425,8 +1484,12 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
             switch (which) {
                 case 0: // Refresh
-                    mGalleryProvider.removeCache(page);
-                    mGalleryProvider.forceRequest(page);
+                    if (mReaderHost != null && mReaderHost.isModernEngine()) {
+                        mReaderHost.refreshPage(page);
+                    } else {
+                        mGalleryProvider.removeCache(page);
+                        mGalleryProvider.forceRequest(page);
+                    }
                     break;
                 case 1: // Share
                     shareImage(page);
@@ -1453,6 +1516,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         private final Spinner mScreenRotation;
         private final Spinner mReadingDirection;
         private final SwitchCompat mModernWebtoonReader;
+        private final Spinner mDualPageMode;
+        private final SwitchCompat mDualPageCoverOffset;
+        private final TextView mMaxGifsLabel;
+        private final SeekBar mMaxGifsSeekBar;
         private final Spinner mScaleMode;
         private final Spinner mStartPosition;
         private final SeekBar mStartTransferTime;
@@ -1473,6 +1540,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mScreenRotation = mView.findViewById(R.id.screen_rotation);
             mReadingDirection = mView.findViewById(R.id.reading_direction);
             mModernWebtoonReader = mView.findViewById(R.id.enh_modern_webtoon_reader);
+            mDualPageMode = mView.findViewById(R.id.enh_dual_page_mode);
+            mDualPageCoverOffset = mView.findViewById(R.id.enh_dual_page_cover_offset);
+            mMaxGifsLabel = mView.findViewById(R.id.enh_max_gifs_label);
+            mMaxGifsSeekBar = mView.findViewById(R.id.enh_max_gifs_seekbar);
             mScaleMode = mView.findViewById(R.id.page_scaling);
             mStartPosition = mView.findViewById(R.id.start_position);
             mStartTransferTime = mView.findViewById(R.id.start_transfer_time);
@@ -1490,7 +1561,28 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mScreenRotation.setSelection(Settings.getScreenRotation());
             mReadingDirection.setSelection(Settings.getReadingDirection());
             if (mModernWebtoonReader != null) {
-                mModernWebtoonReader.setChecked(EnhancementSettings.isModernWebtoonReaderEnabled(context));
+                mModernWebtoonReader.setChecked(EnhancementSettings.isModernReaderEnabled(context));
+            }
+            if (mDualPageMode != null) {
+                mDualPageMode.setSelection(EnhancementSettings.getDualPageMode(context));
+            }
+            if (mDualPageCoverOffset != null) {
+                mDualPageCoverOffset.setChecked(EnhancementSettings.isDualPageCoverOffset(context));
+            }
+            if (mMaxGifsSeekBar != null && mMaxGifsLabel != null) {
+                int currentMaxGifs = EnhancementSettings.getMaxConcurrentGifAnimations(context);
+                mMaxGifsSeekBar.setProgress(currentMaxGifs - 1);
+                mMaxGifsLabel.setText(context.getString(R.string.enh_reader_max_concurrent_gifs, currentMaxGifs));
+                mMaxGifsSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    @Override
+                    public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                        mMaxGifsLabel.setText(context.getString(R.string.enh_reader_max_concurrent_gifs, progress + 1));
+                    }
+                    @Override
+                    public void onStartTrackingTouch(SeekBar seekBar) {}
+                    @Override
+                    public void onStopTrackingTouch(SeekBar seekBar) {}
+                });
             }
             mScaleMode.setSelection(Settings.getPageScaling());
             mStartPosition.setSelection(Settings.getStartPosition());
@@ -1539,9 +1631,18 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
             int screenRotation = mScreenRotation.getSelectedItemPosition();
             int layoutMode = GalleryView.sanitizeLayoutMode(mReadingDirection.getSelectedItemPosition());
-            boolean modernWebtoon = mModernWebtoonReader != null
+            boolean modernEngine = mModernWebtoonReader != null
                     ? mModernWebtoonReader.isChecked()
-                    : EnhancementSettings.isModernWebtoonReaderEnabled(GalleryActivity.this);
+                    : EnhancementSettings.isModernReaderEnabled(GalleryActivity.this);
+            int dualPageMode = mDualPageMode != null
+                    ? mDualPageMode.getSelectedItemPosition()
+                    : EnhancementSettings.getDualPageMode(GalleryActivity.this);
+            boolean dualCoverOffset = mDualPageCoverOffset != null
+                    ? mDualPageCoverOffset.isChecked()
+                    : EnhancementSettings.isDualPageCoverOffset(GalleryActivity.this);
+            int maxConcurrentGifs = mMaxGifsSeekBar != null
+                    ? (mMaxGifsSeekBar.getProgress() + 1)
+                    : EnhancementSettings.getMaxConcurrentGifAnimations(GalleryActivity.this);
             int scaleMode = GalleryView.sanitizeScaleMode(mScaleMode.getSelectedItemPosition());
             int startPosition = GalleryView.sanitizeStartPosition(mStartPosition.getSelectedItemPosition());
             boolean keepScreenOn = mKeepScreenOn.isChecked();
@@ -1561,7 +1662,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
             Settings.putScreenRotation(screenRotation);
             Settings.putReadingDirection(layoutMode);
-            EnhancementSettings.setModernWebtoonReaderEnabled(GalleryActivity.this, modernWebtoon);
+            EnhancementSettings.setModernReaderEnabled(GalleryActivity.this, modernEngine);
+            EnhancementSettings.setDualPageMode(GalleryActivity.this, dualPageMode);
+            EnhancementSettings.setDualPageCoverOffset(GalleryActivity.this, dualCoverOffset);
+            EnhancementSettings.setMaxConcurrentGifAnimations(GalleryActivity.this, maxConcurrentGifs);
             Settings.putPageScaling(scaleMode);
             Settings.putStartPosition(startPosition);
             Settings.putStartTransferTime(transferTime);
@@ -1598,12 +1702,18 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                     break;
             }
             setRequestedOrientation(orientation);
-            boolean shouldUseModern = layoutMode == GalleryView.LAYOUT_TOP_TO_BOTTOM && modernWebtoon;
-            boolean engineChanged = shouldUseModern != mReaderHost.isModernWebtoonEngine();
+            boolean wantsVertical = layoutMode == GalleryView.LAYOUT_TOP_TO_BOTTOM;
+            boolean engineChanged = modernEngine != mReaderHost.isModernEngine()
+                    || (modernEngine && wantsVertical != mReaderHost.isVerticalEngine());
             if (!engineChanged) {
                 mReaderHost.setLayoutMode(layoutMode);
                 mReaderHost.setScaleMode(scaleMode);
                 mReaderHost.setStartPosition(startPosition);
+                mReaderHost.setMaxConcurrentGifAnimations(maxConcurrentGifs);
+                mReaderHost.setDualPageConfig(
+                        EnhancementSettings.isDualPageActiveForOrientation(GalleryActivity.this),
+                        dualCoverOffset
+                );
             }
             if (keepScreenOn) {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

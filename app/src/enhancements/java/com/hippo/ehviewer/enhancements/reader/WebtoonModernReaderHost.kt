@@ -222,6 +222,11 @@ class WebtoonModernReaderHost(
         }
     }
 
+    override fun refreshPage(index: Int) {
+        if (destroyed || index !in 0 until totalPages) return
+        retryPage(index)
+    }
+
     override fun pageLeft() {
         if (destroyed || totalPages <= 0) return
         val step = (recyclerView.height * 0.85f).toInt().coerceAtLeast(1)
@@ -260,6 +265,13 @@ class WebtoonModernReaderHost(
         adapter.setPageInterval(scrollIntervalPx)
     }
 
+    override fun setMaxConcurrentGifAnimations(maxConcurrent: Int) {
+        animationScheduler.maxConcurrent = maxConcurrent
+        refreshViewportAnimations()
+    }
+
+    override fun setDualPageConfig(dualPageEnabled: Boolean, coverOffset: Boolean) = Unit
+
     override fun onGenericMotion(event: MotionEvent): Boolean {
         if (destroyed) return false
         if (event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) &&
@@ -274,7 +286,9 @@ class WebtoonModernReaderHost(
         return false
     }
 
-    override fun isModernWebtoonEngine(): Boolean = true
+    override fun isModernEngine(): Boolean = true
+
+    override fun isVerticalEngine(): Boolean = true
 
     // --- GalleryProvider.Listener callbacks (dispatched on MainLooper via MainLooperGLRoot) ---
 
@@ -380,6 +394,7 @@ class WebtoonModernReaderHost(
 
     private fun retryPage(index: Int) {
         if (destroyed || index !in 0 until totalPages) return
+        adapter.clearPageState(index)
         inFlightPages.add(index)
         adapter.setPageWait(index)
         provider.removeCache(index)

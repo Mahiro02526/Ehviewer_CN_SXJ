@@ -2,7 +2,18 @@
 <resources>
     <string name="enh_reader_loading_gallery">正在載入畫廊…</string>
     <string name="enh_reader_retry_page">重試</string>
-    <string name="enh_reader_modern_webtoon_engine">現代多 GIF 直向閱讀器</string>
+    <string name="enh_reader_modern_webtoon_engine">現代多 GIF 閱讀器（全模式）</string>
+    <string name="enh_reader_dual_page_mode">雙頁拼頁模式</string>
+    <string name="enh_reader_dual_page_cover_offset">雙頁模式首頁單獨成頁</string>
+    <string name="enh_reader_max_concurrent_gifs">最大同時播放 GIF 數：%1$d</string>
+    <string name="enh_reader_jump_title">跳轉到指定頁</string>
+    <string name="enh_reader_jump_summary">目前第 %1$d / %2$d 頁</string>
+
+    <string-array name="enh_dual_page_entries">
+        <item>關閉</item>
+        <item>橫向自動</item>
+        <item>始終開啟</item>
+    </string-array>
 
     <string name="enh_preview_detail_total_more">共 %1$d 張 · 查看全部預覽</string>
     <string name="enh_preview_detail_total_single">共 %1$d 張 · 已顯示所有預覽</string>

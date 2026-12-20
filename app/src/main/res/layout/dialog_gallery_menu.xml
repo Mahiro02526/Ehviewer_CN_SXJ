@@ -73,13 +73,62 @@
 
         </LinearLayout>
 
-        <!-- [ENHANCEMENT] Toggle for Modern Vertical Multi-GIF Reader -->
+        <!-- [ENHANCEMENT] Modern Reader controls: engine toggle, dual-page spread, and GIF concurrency cap -->
         <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/enh_modern_webtoon_reader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/enh_reader_modern_webtoon_engine"
             android:textColor="?android:attr/textColorPrimary" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:layout_weight="1"
+                android:text="@string/enh_reader_dual_page_mode"
+                android:textColor="?android:attr/textColorPrimary" />
+
+            <com.hippo.widget.CuteSpinner
+                android:id="@+id/enh_dual_page_mode"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:layout_weight="2"
+                android:entries="@array/enh_dual_page_entries" />
+
+        </LinearLayout>
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/enh_dual_page_cover_offset"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/enh_reader_dual_page_cover_offset"
+            android:textColor="?android:attr/textColorPrimary" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/enh_max_gifs_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="?android:attr/textColorPrimary" />
+
+            <SeekBar
+                android:id="@+id/enh_max_gifs_seekbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="7" />
+
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"

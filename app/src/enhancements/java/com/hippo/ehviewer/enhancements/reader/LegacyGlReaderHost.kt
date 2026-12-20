@@ -7,14 +7,14 @@ import com.hippo.lib.glview.view.GLRootView
 
 /**
  * Thin adapter wrapping SXJ's existing GLRootView + GalleryView so legacy GL rendering
- * stays untouched behind the ReaderHost seam.
+ * stays untouched behind the ReaderHost seam as an opt-out fallback.
  */
 class LegacyGlReaderHost(
     private val glRootView: GLRootView,
     private val galleryView: GalleryView,
     private val onGenericMotionHandler: (MotionEvent) -> Boolean,
     private val onRequestModernEngineSwitch: () -> Unit,
-    private val isModernWebtoonEnabled: () -> Boolean,
+    private val isModernEngineEnabled: () -> Boolean,
     private val onCleanup: () -> Unit
 ) : ReaderHost {
 
@@ -38,6 +38,8 @@ class LegacyGlReaderHost(
         galleryView.setCurrentPage(index)
     }
 
+    override fun refreshPage(index: Int) = Unit
+
     override fun pageLeft() {
         galleryView.pageLeft()
     }
@@ -47,7 +49,7 @@ class LegacyGlReaderHost(
     }
 
     override fun setLayoutMode(@GalleryView.LayoutMode layoutMode: Int) {
-        if (layoutMode == GalleryView.LAYOUT_TOP_TO_BOTTOM && isModernWebtoonEnabled()) {
+        if (isModernEngineEnabled()) {
             onRequestModernEngineSwitch()
             return
         }
@@ -67,9 +69,15 @@ class LegacyGlReaderHost(
         galleryView.setScrollInterval(scrollIntervalPx)
     }
 
+    override fun setMaxConcurrentGifAnimations(maxConcurrent: Int) = Unit
+
+    override fun setDualPageConfig(dualPageEnabled: Boolean, coverOffset: Boolean) = Unit
+
     override fun onGenericMotion(event: MotionEvent): Boolean = onGenericMotionHandler(event)
 
-    override fun isModernWebtoonEngine(): Boolean = false
+    override fun isModernEngine(): Boolean = false
+
+    override fun isVerticalEngine(): Boolean = galleryView.layoutMode == GalleryView.LAYOUT_TOP_TO_BOTTOM
 
     fun show() {
         glRootView.visibility = View.VISIBLE
