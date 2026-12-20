@@ -31,6 +31,7 @@ import android.provider.Settings;
 import android.text.format.DateFormat;
 import android.util.AttributeSet;
 import android.view.ViewDebug.ExportedProperty;
+import androidx.core.content.ContextCompat;
 import androidx.appcompat.widget.AppCompatTextView;
 import java.util.Calendar;
 import java.util.TimeZone;
@@ -243,7 +244,15 @@ public class TextClock extends AppCompatTextView {
         filter.addAction(Intent.ACTION_TIME_CHANGED);
         filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
 
-        getContext().registerReceiver(mIntentReceiver, filter, null, getHandler());
+        // [ENHANCEMENT] Explicit receiver export flag for Android 14/15+ (targetSdk 35)
+        ContextCompat.registerReceiver(
+                getContext(),
+                mIntentReceiver,
+                filter,
+                null,
+                getHandler(),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+        );
     }
 
     private void registerObserver() {

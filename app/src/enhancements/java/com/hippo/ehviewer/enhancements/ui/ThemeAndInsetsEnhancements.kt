@@ -3,12 +3,15 @@ package com.hippo.ehviewer.enhancements.ui
 import android.app.Activity
 import android.graphics.Color
 import android.os.Build
+import android.view.View
 import android.view.WindowManager
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.color.DynamicColors
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.enhancements.EnhancementSettings
+import com.hippo.ehviewer.ui.MainActivity
 
 /**
  * Centralized Material You Dynamic Color (Android 12+), true OLED pure-black enforcement,
@@ -77,6 +80,23 @@ object ThemeAndInsetsEnhancements {
             else -> {
                 // Light theme: ensure dark icons on light navigation bar
                 insetsController.isAppearanceLightNavigationBars = true
+            }
+        }
+
+        // Android 15+ (targetSdk 35) enforces edge-to-edge globally. MainActivity's EhDrawerLayout
+        // already uses fitsSystemWindows="true"; apply safe system-bar insets to other non-fullscreen
+        // activities (Settings, Filter, MyTags, UConfig, etc.) so toolbars never overlap the status bar.
+        if (Build.VERSION.SDK_INT >= 35 && activity !is MainActivity) {
+            val contentRoot: View? = activity.findViewById(android.R.id.content)
+            if (contentRoot != null) {
+                ViewCompat.setOnApplyWindowInsetsListener(contentRoot) { v, windowInsets ->
+                    val bars = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                    )
+                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                    windowInsets
+                }
+                ViewCompat.requestApplyInsets(contentRoot)
             }
         }
     }

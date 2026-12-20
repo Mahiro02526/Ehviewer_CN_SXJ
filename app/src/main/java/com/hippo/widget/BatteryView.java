@@ -25,6 +25,7 @@ import android.content.res.TypedArray;
 import android.graphics.Color;
 import android.os.BatteryManager;
 import android.util.AttributeSet;
+import androidx.core.content.ContextCompat;
 import androidx.appcompat.widget.AppCompatTextView;
 import com.hippo.drawable.BatteryDrawable;
 import com.hippo.ehviewer.R;
@@ -168,7 +169,15 @@ public class BatteryView extends AppCompatTextView {
     private void registerReceiver() {
         final IntentFilter filter = new IntentFilter();
         filter.addAction(Intent.ACTION_BATTERY_CHANGED);
-        getContext().registerReceiver(mIntentReceiver, filter, null, getHandler());
+        // [ENHANCEMENT] Explicit receiver export flag for Android 14/15+ (targetSdk 35)
+        ContextCompat.registerReceiver(
+                getContext(),
+                mIntentReceiver,
+                filter,
+                null,
+                getHandler(),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+        );
     }
 
     private void unregisterReceiver() {

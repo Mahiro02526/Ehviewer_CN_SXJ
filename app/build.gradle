@@ -27,12 +27,11 @@ android {
 
     defaultConfig {
         applicationId "com.xjs.ehviewer"
-        // [ENHANCEMENT] Target Android 10+ (API 29+) for native ImageDecoder / AnimatedImageDrawable
+        // [ENHANCEMENT] Target Android 10+ (API 29+) and Android 15 (API 35) for latest privacy & OS compliance
         minSdkVersion 29
-        //noinspection ExpiredTargetSdkVersion
-        targetSdkVersion 30
-        versionCode 111
-        versionName "2.0.2.11"
+        targetSdkVersion 35
+        versionCode 112
+        versionName "2.0.2.11-kf.2"
         vectorDrawables.useSupportLibrary = true
         resourceConfigurations += ['zh', 'zh-rCN', 'zh-rHK', 'zh-rTW', 'es', 'ja', 'ko', 'fr', 'de', 'th']
         testOptions.unitTests.includeAndroidResources = true
