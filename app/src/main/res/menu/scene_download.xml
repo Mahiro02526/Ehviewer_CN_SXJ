@@ -200,4 +200,15 @@
         android:title="@string/import_local_album"
         app:showAsAction="never"/>
 
+    <!-- [ENHANCEMENT] One-tap retry failed downloads & storage/cache inspector -->
+    <item
+        android:id="@+id/enh_action_retry_failed"
+        android:title="@string/enh_download_retry_failed"
+        app:showAsAction="never"/>
+
+    <item
+        android:id="@+id/enh_action_storage_inspector"
+        android:title="@string/enh_storage_inspector_title"
+        app:showAsAction="never"/>
+
 </menu>

@@ -67,6 +67,11 @@ public final class SpiderDen {
                 MathUtils.clamp(Settings.getReadCacheSize(), 40, 640) * 1024 * 1024);
     }
 
+    // [ENHANCEMENT] Safe journal-preserving clear hook for StorageInspector
+    public static boolean clearImageCache() {
+        return sCache != null && sCache.clear();
+    }
+
     public static class StartWithFilenameFilter implements FilenameFilter {
 
         private final String mPrefix;

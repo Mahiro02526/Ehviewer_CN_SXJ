@@ -71,6 +71,9 @@ import com.hippo.ehviewer.client.EhUtils;
 import com.hippo.ehviewer.dao.DownloadInfo;
 import com.hippo.ehviewer.download.DownloadManager;
 import com.hippo.ehviewer.download.DownloadService;
+// [ENHANCEMENT] Retry-all-failed & storage inspector
+import com.hippo.ehviewer.enhancements.download.DownloadQueueEnhancements;
+import com.hippo.ehviewer.enhancements.download.StorageInspectorDialog;
 import com.hippo.ehviewer.event.SomethingNeedRefresh;
 import com.hippo.ehviewer.spider.SpiderInfo;
 import com.hippo.ehviewer.ui.GalleryActivity;
@@ -696,6 +699,13 @@ public class DownloadsScene extends ToolbarScene
                 return true;
             case R.id.import_local_album:
                 mAlbumImporter.importLocalAlbum(folderPickerLauncher);
+                return true;
+            // [ENHANCEMENT] Batch retry failed downloads & storage/cache inspector
+            case R.id.enh_action_retry_failed:
+                DownloadQueueEnhancements.retryAllFailed(activity, mList);
+                return true;
+            case R.id.enh_action_storage_inspector:
+                StorageInspectorDialog.show(activity);
                 return true;
 //            case R.id.misc:
 //            case R.id.doujinshi:
