@@ -29,6 +29,9 @@ import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.EhTagDatabase;
+// [ENHANCEMENT] Material You Dynamic Color setting
+import com.hippo.ehviewer.enhancements.EnhancementSettings;
+import com.hippo.ehviewer.enhancements.ui.ThemeAndInsetsEnhancements;
 
 public class EhFragment extends BasePreferenceFragmentCompat
         implements Preference.OnPreferenceChangeListener {
@@ -39,6 +42,7 @@ public class EhFragment extends BasePreferenceFragmentCompat
 
         Preference theme = findPreference(Settings.KEY_THEME);
         Preference themeAutoSwitch = findPreference(Settings.KEY_THEME_AUTO_SWITCH);
+        Preference dynamicColor = findPreference(EnhancementSettings.KEY_DYNAMIC_COLOR);
         Preference applyNavBarThemeColor = findPreference(Settings.KEY_APPLY_NAV_BAR_THEME_COLOR);
         Preference gallerySite = findPreference(Settings.KEY_GALLERY_SITE);
         Preference listMode = findPreference(Settings.KEY_LIST_MODE);
@@ -57,6 +61,13 @@ public class EhFragment extends BasePreferenceFragmentCompat
 
         theme.setOnPreferenceChangeListener(this);
         themeAutoSwitch.setOnPreferenceChangeListener(this);
+        if (dynamicColor != null) {
+            if (ThemeAndInsetsEnhancements.isDynamicColorSupported()) {
+                dynamicColor.setOnPreferenceChangeListener(this);
+            } else {
+                getPreferenceScreen().removePreference(dynamicColor);
+            }
+        }
         applyNavBarThemeColor.setOnPreferenceChangeListener(this);
         gallerySite.setOnPreferenceChangeListener(this);
         listMode.setOnPreferenceChangeListener(this);
@@ -76,6 +87,9 @@ public class EhFragment extends BasePreferenceFragmentCompat
     public boolean onPreferenceChange(Preference preference, Object newValue) {
         String key = preference.getKey();
         if (Settings.KEY_THEME.equals(key)) {
+            ((EhApplication) getActivity().getApplication()).recreate();
+            return true;
+        } else if (EnhancementSettings.KEY_DYNAMIC_COLOR.equals(key)) {
             ((EhApplication) getActivity().getApplication()).recreate();
             return true;
         } else if (Settings.KEY_APPLY_NAV_BAR_THEME_COLOR.equals(key)) {

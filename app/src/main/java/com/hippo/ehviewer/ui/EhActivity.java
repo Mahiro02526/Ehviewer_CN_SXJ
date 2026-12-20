@@ -32,6 +32,8 @@ import com.hippo.content.ContextLocalWrapper;
 import com.hippo.ehviewer.Analytics;
 import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.Settings;
+// [ENHANCEMENT] Material You Dynamic Color, OLED pure black & system-bar luminance
+import com.hippo.ehviewer.enhancements.ui.ThemeAndInsetsEnhancements;
 import java.util.Locale;
 
 public abstract class EhActivity extends AppCompatActivity {
@@ -43,8 +45,17 @@ public abstract class EhActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
 
 //        setTheme(getThemeResId(Settings.getTheme(context)));
-        setTheme(getThemeResId(Settings.getTheme()));
+        int currentTheme = Settings.getTheme();
+        setTheme(getThemeResId(currentTheme));
+        // [ENHANCEMENT] Apply Material You Dynamic Color (Android 12+) when enabled
+        ThemeAndInsetsEnhancements.applyDynamicColorIfEnabled(this);
         super.onCreate(savedInstanceState);
+        // [ENHANCEMENT] Apply OLED pure-black & modern edge-to-edge system bar polish
+        ThemeAndInsetsEnhancements.applySystemBarsPolish(
+                this,
+                currentTheme,
+                (this instanceof GalleryActivity) && Settings.getReadingFullscreen()
+        );
 
         ((EhApplication) getApplication()).registerActivity(this);
 

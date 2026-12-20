@@ -66,6 +66,8 @@ import com.hippo.ehviewer.AppConfig;
 import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
+// [ENHANCEMENT] Android 13+ Predictive Back bridge
+import com.hippo.ehviewer.enhancements.ui.PredictiveBackBridge;
 import com.hippo.ehviewer.callBack.ImageChangeCallBack;
 import com.hippo.ehviewer.client.EhCookieStore;
 import com.hippo.ehviewer.client.EhTagDatabase;
@@ -389,6 +391,11 @@ public final class MainActivity extends StageActivity
             }
         }
         setContentView(R.layout.activity_main);
+        // [ENHANCEMENT] Register OnBackPressedCallback for Android 13+ Predictive Back compatibility
+        PredictiveBackBridge.register(this, () -> {
+            handleMainBackPressed();
+            return kotlin.Unit.INSTANCE;
+        });
 
         mDrawerLayout = (EhDrawerLayout) ViewUtils.$$(this, R.id.draw_view);
         mDrawerLayout.setDrawerListener(this);
@@ -892,14 +899,21 @@ public final class MainActivity extends StageActivity
     }
 
     @SuppressLint("RtlHardcoded")
-    @Override
-    public void onBackPressed() {
+    private void handleMainBackPressed() {
         if (mDrawerLayout != null && (mDrawerLayout.isDrawerOpen(Gravity.LEFT) ||
                 mDrawerLayout.isDrawerOpen(Gravity.RIGHT))) {
             mDrawerLayout.closeDrawers();
+        } else if (getSceneCount() <= 0) {
+            finish();
         } else {
             super.onBackPressed();
         }
+    }
+
+    @SuppressLint("RtlHardcoded")
+    @Override
+    public void onBackPressed() {
+        handleMainBackPressed();
     }
 
     @SuppressLint({"NonConstantResourceId", "RtlHardcoded"})

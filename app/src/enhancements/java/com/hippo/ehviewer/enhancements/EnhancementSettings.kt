@@ -18,6 +18,7 @@ object EnhancementSettings {
     private const val KEY_MAX_CONCURRENT_GIFS = "enh_max_concurrent_gifs"
     private const val KEY_DUAL_PAGE_MODE = "enh_dual_page_mode"
     private const val KEY_DUAL_PAGE_COVER_OFFSET = "enh_dual_page_cover_offset"
+    const val KEY_DYNAMIC_COLOR = "enh_dynamic_color"
 
     private const val DEFAULT_MODERN_READER = true
     private const val DEFAULT_MAX_CONCURRENT_GIFS = 4
@@ -25,6 +26,7 @@ object EnhancementSettings {
     private const val MAX_CONCURRENT_GIFS = 8
     private const val DEFAULT_DUAL_PAGE_MODE = DUAL_PAGE_OFF
     private const val DEFAULT_DUAL_PAGE_COVER_OFFSET = true
+    private const val DEFAULT_DYNAMIC_COLOR = false
 
     private fun prefs(context: Context): SharedPreferences =
         PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
@@ -92,5 +94,14 @@ object EnhancementSettings {
     @JvmStatic
     fun setDualPageCoverOffset(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_DUAL_PAGE_COVER_OFFSET, enabled).apply()
+    }
+
+    @JvmStatic
+    fun isDynamicColorEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DYNAMIC_COLOR, DEFAULT_DYNAMIC_COLOR)
+
+    @JvmStatic
+    fun setDynamicColorEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DYNAMIC_COLOR, enabled).apply()
     }
 }

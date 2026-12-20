@@ -79,6 +79,8 @@ import com.hippo.ehviewer.enhancements.reader.PagedModernReaderHost;
 import com.hippo.ehviewer.enhancements.reader.ReaderHost;
 import com.hippo.ehviewer.enhancements.reader.ReaderJumpDialog;
 import com.hippo.ehviewer.enhancements.reader.WebtoonModernReaderHost;
+import com.hippo.ehviewer.enhancements.search.ReadProgressBadgeCache;
+import com.hippo.ehviewer.enhancements.ui.PredictiveBackBridge;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
 import com.hippo.ehviewer.gallery.ArchiveGalleryProvider;
@@ -363,6 +365,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             onRestore(savedInstanceState);
         }
         onCreateView(savedInstanceState);
+        // [ENHANCEMENT] Register OnBackPressedCallback for Android 13+ Predictive Back
+        PredictiveBackBridge.register(this, () -> {
+            handleGalleryBackPressed();
+            return kotlin.Unit.INSTANCE;
+        });
         //注册事件
         EventBus.getDefault().register(this);
     }
@@ -652,15 +659,19 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         EventBus.getDefault().unregister(this);
     }
 
-    @Override
-    public void onBackPressed() {
+    private void handleGalleryBackPressed() {
         if (isOriginSaveLoading()) {
             return;
         }
         Intent intent = new Intent();
         intent.putExtra("info", mGalleryInfo);
         setResult(LOCAL_GALLERY_INFO_CHANGE, intent);
-        super.onBackPressed();
+        finish();
+    }
+
+    @Override
+    public void onBackPressed() {
+        handleGalleryBackPressed();
     }
 
     @Override
@@ -961,6 +972,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     public void onUpdateCurrentIndex(int index) {
         if (null != mGalleryProvider) {
             mGalleryProvider.putStartPage(index);
+        }
+        // [ENHANCEMENT] Keep gallery card read-progress badge cache synced live
+        if (null != mGalleryInfo) {
+            ReadProgressBadgeCache.update(mGalleryInfo.gid, index);
         }
 
         NotifyTask task = mNotifyTaskPool.pop();

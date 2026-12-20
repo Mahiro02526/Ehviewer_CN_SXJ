@@ -126,7 +126,8 @@ dependencies {
 //    implementation 'com.google.firebase:firebase-analytics:21.5.1'
 
     implementation fileTree(include: ['*.jar'], dir: 'libs')
-    implementation "androidx.activity:activity:1.2.4"
+    // [ENHANCEMENT] Modern androidx.activity for Android 13+ Predictive Back & Edge-to-Edge
+    implementation "androidx.activity:activity:1.9.3"
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.biometric:biometric:1.2.0-alpha01'
     implementation "androidx.browser:browser:1.4.0"

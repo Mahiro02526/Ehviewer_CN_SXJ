@@ -72,6 +72,13 @@
         android:key="theme_auto_switch"
         android:title="@string/settings_eh_theme_auto_switch" />
 
+    <!-- [ENHANCEMENT] Material You Dynamic Color toggle (Android 12+) -->
+    <com.hippo.preference.SwitchPreference
+        android:defaultValue="false"
+        android:key="enh_dynamic_color"
+        android:summary="@string/enh_settings_dynamic_color_summary"
+        android:title="@string/enh_settings_dynamic_color" />
+
     <com.hippo.preference.SwitchPreference
         android:defaultValue="false"
         android:key="apply_nav_bar_theme_color"
