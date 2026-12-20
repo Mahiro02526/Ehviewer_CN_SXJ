@@ -51,6 +51,8 @@ import java.lang.annotation.RetentionPolicy;
 import java.util.concurrent.ExecutorService;
 
 import com.hippo.ehviewer.spider.SpiderQueen;
+// [ENHANCEMENT] ViewHolder-safe cached read-progress badges
+import com.hippo.ehviewer.enhancements.search.ReadProgressBadgeCache;
 
 abstract class GalleryAdapter extends RecyclerView.Adapter<GalleryHolder> {
 
@@ -222,21 +224,15 @@ abstract class GalleryAdapter extends RecyclerView.Adapter<GalleryHolder> {
                     holder.pages.setText(null);
                     holder.pages.setVisibility(View.GONE);
                 } else {
-                    executor.submit(()->{
-                        int startPage = SpiderQueen.findStartPage(mInflater.getContext(), gi);
-                        handler.post(()->{
-                            String text;
-                            if (startPage > 0) {
-                                text = startPage + 1 + "/" + gi.pages + "P";
-                                holder.pages.setText(text);
-                            } else {
-                                text = "0/" + gi.pages + "P";
-                                holder.pages.setText(text);
-                            }
-                        });
-                    });
-                    holder.pages.setText(new StringBuffer(gi.pages + "P"));
-                    holder.pages.setVisibility(View.VISIBLE);
+                    // [ENHANCEMENT] Cached & ViewHolder-safe read-progress badge
+                    ReadProgressBadgeCache.bindAsync(
+                            mInflater.getContext(),
+                            holder.pages,
+                            gi,
+                            true,
+                            executor,
+                            handler
+                    );
                 }
                 if (TextUtils.isEmpty(gi.simpleLanguage)) {
                     holder.simpleLanguage.setText(null);

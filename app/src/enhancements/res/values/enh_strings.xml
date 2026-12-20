@@ -27,4 +27,19 @@
     <string name="enh_preview_jump_action">Jump in Preview</string>
     <string name="enh_preview_jump_read_action">Read #%1$d</string>
     <string name="enh_preview_jump_error_range">Enter a number between 1 and %1$d</string>
+
+    <string name="enh_search_excluded_tag">Excluded tag: %1$s</string>
+
+    <string name="enh_download_retry_failed">Retry all failed</string>
+    <string name="enh_download_no_failed">No failed downloads to retry</string>
+    <string name="enh_download_retrying_failed">Retrying %1$d failed download(s)</string>
+    <string name="enh_storage_inspector_title">Storage &amp; cache inspector</string>
+    <string name="enh_storage_scanning">Calculating storage usage…</string>
+    <string name="enh_storage_breakdown">Read image cache: %1$s\nThumbnail cache: %2$s\nTemp &amp; shared files: %3$s\nHTTP cache: %4$s\nOffline downloads: %5$s</string>
+    <string name="enh_storage_clear_temp">Clear temp</string>
+    <string name="enh_storage_clear_read_cache">Clear read/thumb cache</string>
+    <string name="enh_storage_cleared_toast">Cache cleared</string>
+
+    <string name="enh_settings_dynamic_color">Material You dynamic color</string>
+    <string name="enh_settings_dynamic_color_summary">Follow wallpaper accent colors on Android 12+</string>
 </resources>

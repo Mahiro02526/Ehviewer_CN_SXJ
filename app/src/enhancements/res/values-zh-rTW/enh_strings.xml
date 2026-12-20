@@ -27,4 +27,19 @@
     <string name="enh_preview_jump_action">跳轉預覽</string>
     <string name="enh_preview_jump_read_action">直接閱讀 #%1$d</string>
     <string name="enh_preview_jump_error_range">請輸入 1 到 %1$d 之間的數字</string>
+
+    <string name="enh_search_excluded_tag">已排除標籤：%1$s</string>
+
+    <string name="enh_download_retry_failed">重試全部失敗任務</string>
+    <string name="enh_download_no_failed">目前清單沒有失敗的下載任務</string>
+    <string name="enh_download_retrying_failed">正在重新開始 %1$d 個失敗任務</string>
+    <string name="enh_storage_inspector_title">儲存與快取分析</string>
+    <string name="enh_storage_scanning">正在統計儲存佔用…</string>
+    <string name="enh_storage_breakdown">閱讀圖片快取：%1$s\n縮圖快取：%2$s\n暫存與分享快取：%3$s\n網路快取：%4$s\n離線下載庫：%5$s</string>
+    <string name="enh_storage_clear_temp">清理暫存檔</string>
+    <string name="enh_storage_clear_read_cache">清理閱讀/縮圖快取</string>
+    <string name="enh_storage_cleared_toast">快取已清理</string>
+
+    <string name="enh_settings_dynamic_color">Material You 動態取色</string>
+    <string name="enh_settings_dynamic_color_summary">在 Android 12+ 上跟隨桌布動態配色</string>
 </resources>

@@ -49,6 +49,8 @@ import androidx.cardview.widget.CardView;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.EhTagDatabase;
+// [ENHANCEMENT] CN tag autocomplete with '-' exclude prefix & long-press exclusion
+import com.hippo.ehviewer.enhancements.search.TagQueryComposer;
 import com.hippo.view.ViewTransition;
 import com.hippo.lib.yorozuya.AnimationUtils;
 import com.hippo.lib.yorozuya.MathUtils;
@@ -192,32 +194,17 @@ public class SearchBar extends CardView implements View.OnClickListener,
 
         EhTagDatabase ehTagDatabase = EhTagDatabase.getInstance(getContext());
         if (!TextUtils.isEmpty(text) && ehTagDatabase != null) {
-            String[] s = text.split(" ");
-            if (s.length > 0) {
-                // String keyword = s[s.length - 1];
-                String keyword = "";
-                for (int i = s.length - 1; i >= 0; i--) {
-                    if (s[i].contains(":") || s[i].contains("$")) {
-                        break;
+            // [ENHANCEMENT] Support '-' exclude prefix while preserving CN/EN tag autocomplete
+            TagQueryComposer.ActiveToken activeToken = TagQueryComposer.extractActiveToken(text);
+            String keyword = activeToken.getKeyword();
+            if (!keyword.isEmpty()) {
+                List<Pair<String, String>> searchHints = ehTagDatabase.suggest(keyword);
+
+                for (Pair<String, String> searchHint : searchHints) {
+                    if (showTranslation) {
+                        mSuggestionList.add(new TagSuggestion(searchHint.first, searchHint.second, activeToken.isExcludedPrefix()));
                     } else {
-                        if(keyword.isEmpty())
-                            keyword = s[i];
-                        else
-                            keyword = s[i] + " " + keyword;
-                    }
-                }
-                keyword = keyword.trim();
-
-                if(!keyword.isEmpty()) 
-                {
-                    List<Pair<String, String>> searchHints = ehTagDatabase.suggest(keyword);
-
-                    for (Pair<String, String> searchHint : searchHints) {
-                        if (showTranslation) {
-                            mSuggestionList.add(new TagSuggestion(searchHint.first, searchHint.second));
-                        } else {
-                            mSuggestionList.add(new TagSuggestion(null, searchHint.second));
-                        }
+                        mSuggestionList.add(new TagSuggestion(null, searchHint.second, activeToken.isExcludedPrefix()));
                     }
                 }
             }
@@ -666,10 +653,16 @@ public class SearchBar extends CardView implements View.OnClickListener,
 
     private class TagSuggestion extends Suggestion {
         public String show, mKeyword;
+        private final boolean mExcludePrefixed;
 
         public TagSuggestion(String show, String mKeyword) {
+            this(show, mKeyword, false);
+        }
+
+        public TagSuggestion(String show, String mKeyword, boolean excludePrefixed) {
             this.show = show;
             this.mKeyword = mKeyword;
+            this.mExcludePrefixed = excludePrefixed;
         }
 
         @Override
@@ -732,9 +725,9 @@ public class SearchBar extends CardView implements View.OnClickListener,
         public void onClick() {
             Editable editable = mEditText.getText();
             if (editable != null) {
-                String tagKey = rebuildKeyword(mKeyword);
-//                String newText = removeCommonSubstring(editable.toString(), mKeyword)+" "+tagKey;
-                String newText = replaceCommonSubstring(tagKey,editable);
+                // [ENHANCEMENT] Preserve '-' exclude prefix and compose clean E-Hentai tag syntax
+                String tagKey = TagQueryComposer.formatTagToken(mKeyword, isComeFromDownload, mExcludePrefixed);
+                String newText = TagQueryComposer.applyTagToQuery(editable.toString(), tagKey);
                 mEditText.setText(newText);
                 mEditText.setSelection(mEditText.getText().length());
             }
@@ -763,8 +756,19 @@ public class SearchBar extends CardView implements View.OnClickListener,
 
         @Override
         public void onLongClick() {
-            mSearchDatabase.deleteQuery(mKeyword);
-            updateSuggestions(false);
+            // [ENHANCEMENT] Long-pressing a tag suggestion inserts it as an excluded '-tag' filter
+            Editable editable = mEditText.getText();
+            if (editable != null) {
+                String excludedTag = TagQueryComposer.formatTagToken(mKeyword, isComeFromDownload, true);
+                String newText = TagQueryComposer.applyTagToQuery(editable.toString(), excludedTag);
+                mEditText.setText(newText);
+                mEditText.setSelection(mEditText.getText().length());
+                android.widget.Toast.makeText(
+                        getContext(),
+                        getContext().getString(R.string.enh_search_excluded_tag, excludedTag),
+                        android.widget.Toast.LENGTH_SHORT
+                ).show();
+            }
         }
     }
 
