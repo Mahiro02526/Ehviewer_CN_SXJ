@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep midnight indigo-violet diagonal base -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="10"
+                android:startY="6"
+                android:endX="98"
+                android:endY="102"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF151932" />
+                <item android:offset="0.55" android:color="#FF232954" />
+                <item android:offset="1" android:color="#FF342C68" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle top-right warm sunset ambient glow -->
+    <path android:pathData="M82,22m-34,0a34,34 0,1 1,68 0a34,34 0,1 1,-68 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="82"
+                android:centerY="22"
+                android:gradientRadius="34"
+                android:type="radial">
+                <item android:offset="0" android:color="#38FF7A59" />
+                <item android:offset="1" android:color="#00FF7A59" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle bottom-left periwinkle glow -->
+    <path android:pathData="M24,86m-36,0a36,36 0,1 1,72 0a36,36 0,1 1,-72 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="24"
+                android:centerY="86"
+                android:gradientRadius="36"
+                android:type="radial">
+                <item android:offset="0" android:color="#306366F1" />
+                <item android:offset="1" android:color="#006366F1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

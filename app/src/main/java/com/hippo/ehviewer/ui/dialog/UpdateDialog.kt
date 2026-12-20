@@ -54,7 +54,7 @@ class UpdateDialog(private val activity: Activity) {
                     return@execute
                 }
                 val alertDialog = AlertDialog.Builder(activity)
-                    .setIcon(R.mipmap.ic_launcher)
+                    .setIcon(R.mipmap.enh_ic_launcher)
                     .setTitle(R.string.update_fail)
                     .setMessage(R.string.update_fail_info)
                     .setPositiveButton(R.string.yes) { dialog, id ->
@@ -92,7 +92,7 @@ class UpdateDialog(private val activity: Activity) {
                     return@execute
                 }
                 val alertDialog = AlertDialog.Builder(activity).apply {
-                    setIcon(R.mipmap.ic_launcher)
+                    setIcon(R.mipmap.enh_ic_launcher)
                     setTitle(title)
                     setItems(contentSts) { _, _ ->
                     }

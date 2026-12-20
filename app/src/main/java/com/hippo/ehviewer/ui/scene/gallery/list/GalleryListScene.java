@@ -534,7 +534,7 @@ public final class GalleryListScene extends BaseScene
                 urlBuilder.getMinRating() == -1 &&
                 urlBuilder.getPageFrom() == -1 &&
                 urlBuilder.getPageTo() == -1) {
-            return resources.getString(appName ? R.string.app_name : R.string.homepage);
+            return resources.getString(appName ? R.string.enh_app_name : R.string.homepage);
         } else if (ListUrlBuilder.MODE_SUBSCRIPTION == urlBuilder.getMode() &&
                 EhUtils.NONE == category &&
                 TextUtils.isEmpty(keyword) &&

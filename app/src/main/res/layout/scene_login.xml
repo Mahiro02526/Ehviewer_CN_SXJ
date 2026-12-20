@@ -39,7 +39,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:padding="@dimen/keyline_margin"
-                android:src="@mipmap/ic_launcher"/>
+                android:src="@mipmap/enh_ic_launcher"/>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/username_layout"

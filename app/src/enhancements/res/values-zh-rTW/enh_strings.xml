@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="enh_app_name">KomaFlow</string>
     <string name="enh_reader_loading_gallery">正在載入畫廊…</string>
     <string name="enh_reader_retry_page">重試</string>
     <string name="enh_reader_modern_webtoon_engine">現代多 GIF 閱讀器（全模式）</string>

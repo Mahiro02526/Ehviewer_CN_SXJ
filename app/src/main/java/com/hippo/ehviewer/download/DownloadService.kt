@@ -297,7 +297,7 @@ class DownloadService : Service(), DownloadManager.DownloadListener {
 
         mDownloadedBuilder = NotificationCompat.Builder(applicationContext, CHANNEL_ID!!)
             .setSmallIcon(R.drawable.ic_stat_download_done)
-            .setLargeIcon(BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher))
+            .setLargeIcon(BitmapFactory.decodeResource(resources, R.mipmap.enh_ic_launcher_raster))
             .setContentTitle(getString(R.string.stat_download_done_title))
             .setDeleteIntent(piClear)
             .setOngoing(false)
@@ -316,7 +316,7 @@ class DownloadService : Service(), DownloadManager.DownloadListener {
 
         m509dBuilder = NotificationCompat.Builder(applicationContext, CHANNEL_ID!!)
             .setSmallIcon(R.drawable.ic_stat_alert)
-            .setLargeIcon(BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher))
+            .setLargeIcon(BitmapFactory.decodeResource(resources, R.mipmap.enh_ic_launcher_raster))
             .setContentText(getString(R.string.stat_509_alert_title))
             .setContentText(getString(R.string.stat_509_alert_text))
             .setAutoCancel(true)

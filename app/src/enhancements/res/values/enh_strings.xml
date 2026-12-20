@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="enh_app_name">KomaFlow</string>
     <string name="enh_reader_loading_gallery">Loading gallery…</string>
     <string name="enh_reader_retry_page">Retry</string>
     <string name="enh_reader_modern_webtoon_engine">Modern multi-GIF reader (all modes)</string>
