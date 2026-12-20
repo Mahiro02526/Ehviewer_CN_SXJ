@@ -1,0 +1,477 @@
+package com.hippo.ehviewer.enhancements.reader
+
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.view.InputDevice
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.hippo.android.resource.AttrResources
+import com.hippo.ehviewer.R
+import com.hippo.ehviewer.enhancements.EnhancementSettings
+import com.hippo.ehviewer.gallery.GalleryProvider2
+import com.hippo.lib.glgallery.GalleryProvider
+import com.hippo.lib.glgallery.GalleryView
+import com.hippo.lib.glview.image.ImageWrapper
+import com.hippo.lib.image.Image
+import kotlin.math.abs
+
+/**
+ * Isolated Vertical/Webtoon Modern Reader implementation.
+ *
+ * Uses Android's native View + RenderThread AnimatedImageDrawable pipeline so multiple
+ * GIF/WebP animations visible simultaneously play smoothly without GL texture re-uploads.
+ */
+class WebtoonModernReaderHost(
+    private val context: Context,
+    private val container: FrameLayout,
+    private val provider: GalleryProvider2,
+    private val startPage: Int,
+    private val initialScrollIntervalPx: Int,
+    private val callbacks: Callbacks
+) : ReaderHost, GalleryProvider.Listener {
+
+    interface Callbacks {
+        fun onUpdateSize(size: Int)
+        fun onUpdateCurrentIndex(index: Int)
+        fun onTapSliderArea()
+        fun onTapMenuArea()
+        fun onLongPressPage(index: Int)
+        fun onAutoTransferDone()
+        fun onRequestEngineSwitch(@GalleryView.LayoutMode newLayoutMode: Int)
+    }
+
+    private val rootView: View
+    private val zoomContainer: WebtoonZoomContainer
+    private val recyclerView: RecyclerView
+    private val statusText: TextView
+    private val layoutManager: LinearLayoutManager
+    private val adapter: WebtoonPageAdapter
+    private val animationScheduler: ViewportAnimationScheduler<Int>
+    private val prefetchPlanner = DirectionalPrefetchPlanner()
+    private val mainLooperGLRoot: MainLooperGLRoot
+
+    private val inFlightPages = HashSet<Int>()
+    private var totalPages: Int = 0
+    private var currentIndex: Int = startPage.coerceAtLeast(0)
+    private var hasAppliedInitialScroll: Boolean = false
+    private var scrollDirection: Int = 1
+    private var destroyed: Boolean = false
+
+    init {
+        Image.preferHardwareAnimatedDecoding = true
+
+        animationScheduler = ViewportAnimationScheduler(
+            maxConcurrent = EnhancementSettings.getMaxConcurrentGifAnimations(context)
+        )
+
+        rootView = LayoutInflater.from(context)
+            .inflate(R.layout.enh_view_webtoon_reader, container, false)
+        rootView.setBackgroundColor(AttrResources.getAttrColor(context, android.R.attr.colorBackground))
+        container.removeAllViews()
+        container.addView(
+            rootView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        container.visibility = View.VISIBLE
+
+        zoomContainer = rootView.findViewById(R.id.enh_webtoon_zoom_container)
+        recyclerView = rootView.findViewById(R.id.enh_webtoon_recycler)
+        statusText = rootView.findViewById(R.id.enh_webtoon_status_text)
+
+        layoutManager = LinearLayoutManager(context, RecyclerView.VERTICAL, false).apply {
+            isItemPrefetchEnabled = true
+            initialPrefetchItemCount = 3
+        }
+        recyclerView.layoutManager = layoutManager
+        recyclerView.itemAnimator = null
+        recyclerView.setItemViewCacheSize(4)
+
+        adapter = WebtoonPageAdapter(
+            animationScheduler = animationScheduler,
+            onRetryPage = ::retryPage,
+            onNeedPageData = ::requestPageIfNeeded
+        )
+        adapter.setPageInterval(initialScrollIntervalPx)
+        recyclerView.adapter = adapter
+
+        zoomContainer.targetRecyclerView = recyclerView
+        zoomContainer.gestureListener = object : WebtoonZoomContainer.GestureListener {
+            override fun onTapMenuArea() = callbacks.onTapMenuArea()
+            override fun onTapSliderArea() = callbacks.onTapSliderArea()
+            override fun onTapLeftArea() = pageLeft()
+            override fun onTapRightArea() = pageRight()
+            override fun onLongPressAt(x: Float, y: Float) {
+                val idx = findPageIndexAt(x, y)
+                if (idx in 0 until totalPages) {
+                    callbacks.onLongPressPage(idx)
+                }
+            }
+        }
+
+        recyclerView.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            val newWidth = right - left
+            val oldWidth = oldRight - oldLeft
+            if (newWidth > 0 && newWidth != oldWidth) {
+                adapter.setContainerWidth(newWidth)
+            }
+            refreshViewportAnimations()
+        }
+
+        recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy != 0) {
+                    scrollDirection = if (dy > 0) 1 else -1
+                }
+                updateCurrentVisibleIndex()
+                refreshViewportAnimations()
+                runPrefetchAndEviction(lowMemory = false)
+            }
+
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    refreshViewportAnimations()
+                    runPrefetchAndEviction(lowMemory = false)
+                }
+            }
+        })
+
+        recyclerView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+            override fun onChildViewAttachedToWindow(view: View) {
+                recyclerView.post { refreshViewportAnimations() }
+            }
+
+            override fun onChildViewDetachedFromWindow(view: View) {
+                val holder = recyclerView.getChildViewHolder(view) as? WebtoonPageAdapter.PageViewHolder
+                if (holder != null && holder.boundPageIndex != RecyclerView.NO_POSITION) {
+                    animationScheduler.unregister(holder.boundPageIndex)
+                }
+                refreshViewportAnimations()
+            }
+        })
+
+        mainLooperGLRoot = MainLooperGLRoot(
+            context = context,
+            widthProvider = { recyclerView.width.coerceAtLeast(1) },
+            heightProvider = { recyclerView.height.coerceAtLeast(1) }
+        )
+
+        provider.setListener(this)
+        provider.setGLRoot(mainLooperGLRoot)
+
+        // Sync initial provider state (for local/archive/cached galleries that already know size()).
+        syncProviderState()
+    }
+
+    override fun getLayoutMode(): Int = GalleryView.LAYOUT_TOP_TO_BOTTOM
+
+    override fun onResume() {
+        if (!destroyed) {
+            animationScheduler.onHostResume()
+            refreshViewportAnimations()
+        }
+    }
+
+    override fun onPause() {
+        animationScheduler.onHostPause()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        if (destroyed) return
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            runPrefetchAndEviction(lowMemory = true)
+        }
+    }
+
+    override fun onDestroy() {
+        if (destroyed) return
+        destroyed = true
+        Image.preferHardwareAnimatedDecoding = false
+        animationScheduler.clear()
+        for (idx in inFlightPages.toList()) {
+            provider.cancelRequest(idx)
+        }
+        inFlightPages.clear()
+        provider.setListener(null)
+        provider.setGLRoot(null)
+        mainLooperGLRoot.destroy()
+        adapter.releaseAll()
+        recyclerView.adapter = null
+        container.removeAllViews()
+        container.visibility = View.GONE
+    }
+
+    override fun setCurrentPage(index: Int) {
+        if (destroyed || totalPages <= 0) return
+        val target = index.coerceIn(0, totalPages - 1)
+        currentIndex = target
+        zoomContainer.resetZoom()
+        layoutManager.scrollToPositionWithOffset(target, 0)
+        callbacks.onUpdateCurrentIndex(target)
+        recyclerView.post {
+            refreshViewportAnimations()
+            runPrefetchAndEviction(lowMemory = false)
+        }
+    }
+
+    override fun pageLeft() {
+        if (destroyed || totalPages <= 0) return
+        val step = (recyclerView.height * 0.85f).toInt().coerceAtLeast(1)
+        if (!recyclerView.canScrollVertically(-1)) {
+            return
+        }
+        scrollDirection = -1
+        recyclerView.smoothScrollBy(0, -step)
+    }
+
+    override fun pageRight() {
+        if (destroyed || totalPages <= 0) return
+        val step = (recyclerView.height * 0.85f).toInt().coerceAtLeast(1)
+        if (!recyclerView.canScrollVertically(1)) {
+            callbacks.onAutoTransferDone()
+            return
+        }
+        scrollDirection = 1
+        recyclerView.smoothScrollBy(0, step)
+    }
+
+    override fun setLayoutMode(@GalleryView.LayoutMode layoutMode: Int) {
+        if (layoutMode != GalleryView.LAYOUT_TOP_TO_BOTTOM) {
+            callbacks.onRequestEngineSwitch(layoutMode)
+        }
+    }
+
+    override fun setScaleMode(@GalleryView.ScaleMode scaleMode: Int) {
+        // Webtoon vertical mode fits width natively; reset zoom on scale preference update.
+        zoomContainer.resetZoom()
+    }
+
+    override fun setStartPosition(@GalleryView.StartPosition startPosition: Int) = Unit
+
+    override fun setPageInterval(pagerIntervalPx: Int, scrollIntervalPx: Int) {
+        adapter.setPageInterval(scrollIntervalPx)
+    }
+
+    override fun onGenericMotion(event: MotionEvent): Boolean {
+        if (destroyed) return false
+        if (event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) &&
+            event.action == MotionEvent.ACTION_SCROLL
+        ) {
+            val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (vScroll == 0f) return false
+            val delta = (-vScroll * recyclerView.height * 0.25f).toInt()
+            recyclerView.scrollBy(0, delta)
+            return true
+        }
+        return false
+    }
+
+    override fun isModernWebtoonEngine(): Boolean = true
+
+    // --- GalleryProvider.Listener callbacks (dispatched on MainLooper via MainLooperGLRoot) ---
+
+    override fun onDataChanged() {
+        if (destroyed) return
+        syncProviderState()
+    }
+
+    override fun onDataChanged(index: Int) {
+        if (destroyed) return
+        inFlightPages.remove(index)
+        adapter.clearPageState(index)
+        if (isNearViewport(index)) {
+            requestPageIfNeeded(index)
+        }
+    }
+
+    override fun onPageWait(index: Int) {
+        if (destroyed) return
+        adapter.setPageWait(index)
+    }
+
+    override fun onPagePercent(index: Int, percent: Float) {
+        if (destroyed) return
+        adapter.setPagePercent(index, percent)
+    }
+
+    override fun onPageSucceed(index: Int, image: ImageWrapper?) {
+        if (image == null) return
+        inFlightPages.remove(index)
+        if (destroyed) {
+            if (image.obtain()) {
+                image.release()
+            }
+            return
+        }
+        adapter.setPageReady(index, image)
+        recyclerView.post {
+            refreshViewportAnimations()
+            runPrefetchAndEviction(lowMemory = false)
+        }
+    }
+
+    override fun onPageFailed(index: Int, error: String?) {
+        if (destroyed) return
+        inFlightPages.remove(index)
+        val message = error?.takeIf { it.isNotBlank() } ?: context.getString(R.string.error_unknown)
+        adapter.setPageError(index, message)
+        runPrefetchAndEviction(lowMemory = false)
+    }
+
+    // --- Internal orchestration ---
+
+    private fun syncProviderState() {
+        val size = provider.size()
+        when {
+            size == GalleryProvider.STATE_WAIT -> {
+                statusText.visibility = View.VISIBLE
+                statusText.text = context.getString(R.string.enh_reader_loading_gallery)
+            }
+            size == GalleryProvider.STATE_ERROR -> {
+                statusText.visibility = View.VISIBLE
+                statusText.text = provider.error ?: context.getString(R.string.error_unknown)
+                callbacks.onUpdateSize(0)
+            }
+            size == 0 -> {
+                statusText.visibility = View.VISIBLE
+                statusText.text = context.getString(R.string.error_empty)
+                totalPages = 0
+                adapter.updatePageCount(0)
+                callbacks.onUpdateSize(0)
+            }
+            size > 0 -> {
+                statusText.visibility = View.GONE
+                totalPages = size
+                adapter.updatePageCount(size)
+                callbacks.onUpdateSize(size)
+
+                if (!hasAppliedInitialScroll) {
+                    hasAppliedInitialScroll = true
+                    val safeStart = startPage.coerceIn(0, size - 1)
+                    currentIndex = safeStart
+                    layoutManager.scrollToPositionWithOffset(safeStart, 0)
+                    callbacks.onUpdateCurrentIndex(safeStart)
+                }
+
+                recyclerView.post {
+                    updateCurrentVisibleIndex()
+                    refreshViewportAnimations()
+                    runPrefetchAndEviction(lowMemory = false)
+                }
+            }
+        }
+    }
+
+    private fun requestPageIfNeeded(index: Int) {
+        if (destroyed || index !in 0 until totalPages) return
+        if (adapter.isPageLoaded(index) || index in inFlightPages) return
+        inFlightPages.add(index)
+        adapter.setPageWait(index)
+        provider.request(index)
+    }
+
+    private fun retryPage(index: Int) {
+        if (destroyed || index !in 0 until totalPages) return
+        inFlightPages.add(index)
+        adapter.setPageWait(index)
+        provider.removeCache(index)
+        provider.forceRequest(index)
+    }
+
+    private fun runPrefetchAndEviction(lowMemory: Boolean) {
+        if (destroyed || totalPages <= 0) return
+        val first = layoutManager.findFirstVisibleItemPosition()
+        val last = layoutManager.findLastVisibleItemPosition()
+        if (first == RecyclerView.NO_POSITION || last == RecyclerView.NO_POSITION) return
+
+        val plan = prefetchPlanner.computePlan(
+            totalPages = totalPages,
+            firstVisible = first,
+            lastVisible = last,
+            scrollDirection = scrollDirection,
+            loadedPages = adapter.loadedPageIndices(),
+            inFlightPages = inFlightPages,
+            failedPages = adapter.failedPageIndices(),
+            lowMemory = lowMemory
+        )
+
+        if (plan.pagesToEvict.isNotEmpty()) {
+            adapter.evictPages(plan.pagesToEvict)
+        }
+        for (cancelIdx in plan.pagesToCancel) {
+            inFlightPages.remove(cancelIdx)
+            provider.cancelRequest(cancelIdx)
+        }
+        for (reqIdx in plan.pagesToRequest) {
+            requestPageIfNeeded(reqIdx)
+        }
+    }
+
+    private fun refreshViewportAnimations() {
+        if (destroyed || recyclerView.height <= 0) return
+        val visibleItems = ArrayList<VisibleAnimatedItem<Int>>()
+        for (i in 0 until recyclerView.childCount) {
+            val child = recyclerView.getChildAt(i) ?: continue
+            val holder = recyclerView.getChildViewHolder(child) as? WebtoonPageAdapter.PageViewHolder
+                ?: continue
+            val idx = holder.boundPageIndex
+            if (idx != RecyclerView.NO_POSITION) {
+                visibleItems.add(VisibleAnimatedItem(idx, child.top, child.bottom))
+            }
+        }
+        animationScheduler.updateViewport(
+            viewportTop = 0,
+            viewportBottom = recyclerView.height,
+            visibleItems = visibleItems
+        )
+    }
+
+    private fun updateCurrentVisibleIndex() {
+        if (destroyed || totalPages <= 0 || recyclerView.childCount == 0) return
+        val viewportCenter = recyclerView.height / 2f
+        var bestIndex = currentIndex
+        var bestDistance = Float.MAX_VALUE
+
+        for (i in 0 until recyclerView.childCount) {
+            val child = recyclerView.getChildAt(i) ?: continue
+            val pos = recyclerView.getChildAdapterPosition(child)
+            if (pos == RecyclerView.NO_POSITION) continue
+            val childCenter = (child.top + child.bottom) / 2f
+            val dist = abs(childCenter - viewportCenter)
+            if (dist < bestDistance) {
+                bestDistance = dist
+                bestIndex = pos
+            }
+        }
+
+        if (bestIndex != currentIndex && bestIndex in 0 until totalPages) {
+            currentIndex = bestIndex
+            callbacks.onUpdateCurrentIndex(bestIndex)
+        }
+    }
+
+    private fun isNearViewport(index: Int): Boolean {
+        val first = layoutManager.findFirstVisibleItemPosition()
+        val last = layoutManager.findLastVisibleItemPosition()
+        if (first == RecyclerView.NO_POSITION || last == RecyclerView.NO_POSITION) return true
+        return index in (first - 2)..(last + 3)
+    }
+
+    private fun findPageIndexAt(x: Float, y: Float): Int {
+        val localX = (x - recyclerView.pivotX - recyclerView.translationX) /
+            recyclerView.scaleX.coerceAtLeast(0.01f) + recyclerView.pivotX
+        val localY = (y - recyclerView.pivotY - recyclerView.translationY) /
+            recyclerView.scaleY.coerceAtLeast(0.01f) + recyclerView.pivotY
+        val child = recyclerView.findChildViewUnder(localX, localY)
+        val pos = if (child != null) recyclerView.getChildAdapterPosition(child) else RecyclerView.NO_POSITION
+        return if (pos != RecyclerView.NO_POSITION) pos else currentIndex
+    }
+}

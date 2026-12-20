@@ -73,6 +73,14 @@
 
         </LinearLayout>
 
+        <!-- [ENHANCEMENT] Toggle for Modern Vertical Multi-GIF Reader -->
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/enh_modern_webtoon_reader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/enh_reader_modern_webtoon_engine"
+            android:textColor="?android:attr/textColorPrimary" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

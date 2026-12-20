@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="enh_reader_loading_gallery">正在載入畫廊…</string>
+    <string name="enh_reader_retry_page">重試</string>
+    <string name="enh_reader_modern_webtoon_engine">現代多 GIF 直向閱讀器</string>
+
+    <string name="enh_preview_detail_total_more">共 %1$d 張 · 查看全部預覽</string>
+    <string name="enh_preview_detail_total_single">共 %1$d 張 · 已顯示所有預覽</string>
+    <string name="enh_preview_title_with_total">畫廊預覽（共 %1$d 張）</string>
+    <string name="enh_preview_subtitle_range">第 %1$d–%2$d / %3$d 張 · 點擊跳頁</string>
+    <string name="enh_preview_subtitle_total">共 %1$d 張圖片 · 點擊跳轉</string>
+    <string name="enh_preview_jump_title">跳轉到指定圖片</string>
+    <string name="enh_preview_jump_summary">共 %1$d 張圖片（%2$d 個預覽分頁）</string>
+    <string name="enh_preview_jump_input_hint">輸入圖片序號（1–%1$d）</string>
+    <string name="enh_preview_jump_mapping">第 %1$d / %2$d 張（位於預覽第 %3$d 頁）</string>
+    <string name="enh_preview_jump_action">跳轉預覽</string>
+    <string name="enh_preview_jump_read_action">直接閱讀 #%1$d</string>
+    <string name="enh_preview_jump_error_range">請輸入 1 到 %1$d 之間的數字</string>
+</resources>

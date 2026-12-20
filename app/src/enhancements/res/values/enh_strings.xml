@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="enh_reader_loading_gallery">Loading gallery…</string>
+    <string name="enh_reader_retry_page">Retry</string>
+    <string name="enh_reader_modern_webtoon_engine">Modern multi-GIF vertical reader</string>
+
+    <string name="enh_preview_detail_total_more">%1$d images · View all previews</string>
+    <string name="enh_preview_detail_total_single">%1$d images · All previews shown</string>
+    <string name="enh_preview_title_with_total">Previews (%1$d)</string>
+    <string name="enh_preview_subtitle_range">#%1$d–%2$d / %3$d · Tap to jump</string>
+    <string name="enh_preview_subtitle_total">Total %1$d images · Tap to jump</string>
+    <string name="enh_preview_jump_title">Jump to Image</string>
+    <string name="enh_preview_jump_summary">Total %1$d images (%2$d preview pages)</string>
+    <string name="enh_preview_jump_input_hint">Image number (1–%1$d)</string>
+    <string name="enh_preview_jump_mapping">Image #%1$d of %2$d (Preview page %3$d)</string>
+    <string name="enh_preview_jump_action">Jump in Preview</string>
+    <string name="enh_preview_jump_read_action">Read #%1$d</string>
+    <string name="enh_preview_jump_error_range">Enter a number between 1 and %1$d</string>
+</resources>

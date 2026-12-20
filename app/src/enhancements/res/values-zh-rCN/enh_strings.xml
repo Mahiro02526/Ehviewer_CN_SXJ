@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="enh_reader_loading_gallery">正在加载画廊…</string>
+    <string name="enh_reader_retry_page">重试</string>
+    <string name="enh_reader_modern_webtoon_engine">现代多 GIF 竖屏阅读器</string>
+
+    <string name="enh_preview_detail_total_more">共 %1$d 张 · 查看全部预览</string>
+    <string name="enh_preview_detail_total_single">共 %1$d 张 · 已显示所有预览</string>
+    <string name="enh_preview_title_with_total">画廊预览（共 %1$d 张）</string>
+    <string name="enh_preview_subtitle_range">第 %1$d–%2$d / %3$d 张 · 点击跳页</string>
+    <string name="enh_preview_subtitle_total">共 %1$d 张图片 · 点击跳转</string>
+    <string name="enh_preview_jump_title">跳转到指定图片</string>
+    <string name="enh_preview_jump_summary">共 %1$d 张图片（%2$d 个预览分页）</string>
+    <string name="enh_preview_jump_input_hint">输入图片序号（1–%1$d）</string>
+    <string name="enh_preview_jump_mapping">第 %1$d / %2$d 张（位于预览第 %3$d 页）</string>
+    <string name="enh_preview_jump_action">跳转预览</string>
+    <string name="enh_preview_jump_read_action">直接阅读 #%1$d</string>
+    <string name="enh_preview_jump_error_range">请输入 1 到 %1$d 之间的数字</string>
+</resources>

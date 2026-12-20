@@ -26,6 +26,13 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- [ENHANCEMENT] Isolated container for Modern Vertical Multi-GIF Reader -->
+    <FrameLayout
+        android:id="@+id/enh_reader_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <com.hippo.ehviewer.widget.GalleryHeader
         android:id="@+id/gallery_header"
         android:layout_width="match_parent"

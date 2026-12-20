@@ -72,6 +72,11 @@ import com.hippo.content.FileProvider;
 import com.hippo.ehviewer.AppConfig;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
+// [ENHANCEMENT] Pluggable Modern Reader seam
+import com.hippo.ehviewer.enhancements.EnhancementSettings;
+import com.hippo.ehviewer.enhancements.reader.LegacyGlReaderHost;
+import com.hippo.ehviewer.enhancements.reader.ReaderHost;
+import com.hippo.ehviewer.enhancements.reader.WebtoonModernReaderHost;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
 import com.hippo.ehviewer.gallery.ArchiveGalleryProvider;
@@ -153,6 +158,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     private GalleryProvider2 mGalleryProvider;
     @Nullable
     private GalleryAdapter mGalleryAdapter;
+    // [ENHANCEMENT] Pluggable reader host (Modern Vertical Webtoon or Legacy GL)
+    @Nullable
+    private ReaderHost mReaderHost;
 
     @Nullable
     private SystemUiHelper mSystemUiHelper;
@@ -375,21 +383,96 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             startPage = mCurrentIndex;
         }
 
-        if (!isEglAvailable()) {
+        // [ENHANCEMENT] Route vertical/webtoon reading to Modern Multi-GIF Reader when enabled
+        int readingDirection = Settings.getReadingDirection();
+        boolean useModernWebtoon = readingDirection == GalleryView.LAYOUT_TOP_TO_BOTTOM
+                && EnhancementSettings.isModernWebtoonReaderEnabled(this);
+
+        if (!useModernWebtoon && !isEglAvailable()) {
             mGalleryProvider.stop();
             showGlFallbackView();
             return;
         }
 
         setContentView(R.layout.activity_gallery);
-        mGLRootView = (GLRootView) ViewUtils.$$(this, R.id.gl_root_view);
-        mGalleryAdapter = new GalleryAdapter(mGLRootView, mGalleryProvider);
         Resources resources = getResources();
-        mGalleryView = new GalleryView.Builder(this, mGalleryAdapter).setListener(this).setLayoutMode(Settings.getReadingDirection()).setScaleMode(Settings.getPageScaling()).setStartPosition(Settings.getStartPosition()).setStartPage(startPage).setBackgroundColor(AttrResources.getAttrColor(this, android.R.attr.colorBackground)).setEdgeColor(AttrResources.getAttrColor(this, R.attr.colorEdgeEffect) & 0xffffff | 0x33000000).setPagerInterval(Settings.getShowPageInterval() ? resources.getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0).setScrollInterval(Settings.getShowPageInterval() ? resources.getDimensionPixelOffset(R.dimen.gallery_scroll_interval) : 0).setPageMinHeight(resources.getDimensionPixelOffset(R.dimen.gallery_page_min_height)).setPageInfoInterval(resources.getDimensionPixelOffset(R.dimen.gallery_page_info_interval)).setProgressColor(ResourcesUtils.getAttrColor(this, androidx.appcompat.R.attr.colorPrimary)).setProgressSize(resources.getDimensionPixelOffset(R.dimen.gallery_progress_size)).setPageTextColor(AttrResources.getAttrColor(this, android.R.attr.textColorSecondary)).setPageTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_page_text_size)).setPageTextTypeface(Typeface.DEFAULT).setErrorTextColor(resources.getColor(R.color.red_500, null)).setErrorTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_error_text_size)).setDefaultErrorString(resources.getString(R.string.error_unknown)).setEmptyString(resources.getString(R.string.error_empty)).build();
-        mGLRootView.setContentPane(mGalleryView);
-        mGLRootView.setOnGenericMotionListener(this::onGenericMotion);
-        mGalleryProvider.setListener(mGalleryAdapter);
-        mGalleryProvider.setGLRoot(mGLRootView);
+        int scrollInterval = Settings.getShowPageInterval()
+                ? resources.getDimensionPixelOffset(R.dimen.gallery_scroll_interval) : 0;
+
+        if (useModernWebtoon) {
+            View glRoot = ViewUtils.$$(this, R.id.gl_root_view);
+            glRoot.setVisibility(View.GONE);
+            FrameLayout modernContainer = (FrameLayout) ViewUtils.$$(this, R.id.enh_reader_container);
+            mReaderHost = new WebtoonModernReaderHost(
+                    this,
+                    modernContainer,
+                    mGalleryProvider,
+                    startPage,
+                    scrollInterval,
+                    new WebtoonModernReaderHost.Callbacks() {
+                        @Override
+                        public void onUpdateSize(int size) {
+                            NotifyTask task = mNotifyTaskPool.pop();
+                            if (task == null) {
+                                task = new NotifyTask();
+                            }
+                            task.setData(NotifyTask.KEY_SIZE, size);
+                            SimpleHandler.getInstance().post(task);
+                        }
+
+                        @Override
+                        public void onUpdateCurrentIndex(int index) {
+                            GalleryActivity.this.onUpdateCurrentIndex(index);
+                        }
+
+                        @Override
+                        public void onTapSliderArea() {
+                            GalleryActivity.this.onTapSliderArea();
+                        }
+
+                        @Override
+                        public void onTapMenuArea() {
+                            GalleryActivity.this.onTapMenuArea();
+                        }
+
+                        @Override
+                        public void onLongPressPage(int index) {
+                            GalleryActivity.this.onLongPressPage(index);
+                        }
+
+                        @Override
+                        public void onAutoTransferDone() {
+                            GalleryActivity.this.onAutoTransferDone();
+                        }
+
+                        @Override
+                        public void onRequestEngineSwitch(int newLayoutMode) {
+                            recreate();
+                        }
+                    }
+            );
+            modernContainer.setOnGenericMotionListener((v, ev) ->
+                    mReaderHost != null && mReaderHost.onGenericMotion(ev));
+        } else {
+            mGLRootView = (GLRootView) ViewUtils.$$(this, R.id.gl_root_view);
+            mGalleryAdapter = new GalleryAdapter(mGLRootView, mGalleryProvider);
+            mGalleryView = new GalleryView.Builder(this, mGalleryAdapter).setListener(this).setLayoutMode(readingDirection).setScaleMode(Settings.getPageScaling()).setStartPosition(Settings.getStartPosition()).setStartPage(startPage).setBackgroundColor(AttrResources.getAttrColor(this, android.R.attr.colorBackground)).setEdgeColor(AttrResources.getAttrColor(this, R.attr.colorEdgeEffect) & 0xffffff | 0x33000000).setPagerInterval(Settings.getShowPageInterval() ? resources.getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0).setScrollInterval(scrollInterval).setPageMinHeight(resources.getDimensionPixelOffset(R.dimen.gallery_page_min_height)).setPageInfoInterval(resources.getDimensionPixelOffset(R.dimen.gallery_page_info_interval)).setProgressColor(ResourcesUtils.getAttrColor(this, androidx.appcompat.R.attr.colorPrimary)).setProgressSize(resources.getDimensionPixelOffset(R.dimen.gallery_progress_size)).setPageTextColor(AttrResources.getAttrColor(this, android.R.attr.textColorSecondary)).setPageTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_page_text_size)).setPageTextTypeface(Typeface.DEFAULT).setErrorTextColor(resources.getColor(R.color.red_500, null)).setErrorTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_error_text_size)).setDefaultErrorString(resources.getString(R.string.error_unknown)).setEmptyString(resources.getString(R.string.error_empty)).build();
+            mGLRootView.setContentPane(mGalleryView);
+            mGLRootView.setOnGenericMotionListener(this::onGenericMotion);
+            mGalleryProvider.setListener(mGalleryAdapter);
+            mGalleryProvider.setGLRoot(mGLRootView);
+            mReaderHost = new LegacyGlReaderHost(
+                    mGLRootView,
+                    mGalleryView,
+                    event -> onGenericMotion(mGLRootView, event),
+                    () -> {
+                        recreate();
+                        return kotlin.Unit.INSTANCE;
+                    },
+                    () -> EnhancementSettings.isModernWebtoonReaderEnabled(GalleryActivity.this),
+                    () -> kotlin.Unit.INSTANCE
+            );
+        }
 
         // System UI helper
         if (Settings.getReadingFullscreen()) {
@@ -424,10 +507,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
         mSize = mGalleryProvider.size();
         mCurrentIndex = startPage;
-        if (mGalleryView != null) {
-            mLayoutMode = mGalleryView.getLayoutMode();
+        if (mReaderHost != null) {
+            mLayoutMode = mReaderHost.getLayoutMode();
         }
         updateSlider();
+        updateProgress();
 
         // Update keep screen on
         if (Settings.getKeepScreenOn()) {
@@ -502,9 +586,13 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
     @Override
     protected void onDestroy() {
-        if (!transferService.isShutdown()) {
+        if (transferService != null && !transferService.isShutdown()) {
             transferService.shutdown();
             transferService = null;
+        }
+        if (mReaderHost != null) {
+            mReaderHost.onDestroy();
+            mReaderHost = null;
         }
         mGLRootView = null;
         mGalleryView = null;
@@ -557,8 +645,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     protected void onPause() {
         super.onPause();
 
-        if (mGLRootView != null) {
-            mGLRootView.onPause();
+        if (mReaderHost != null) {
+            mReaderHost.onPause();
         }
     }
 
@@ -567,8 +655,16 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         super.onResume();
 
         applyReadingRefreshRate();
-        if (mGLRootView != null) {
-            mGLRootView.onResume();
+        if (mReaderHost != null) {
+            mReaderHost.onResume();
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (mReaderHost != null) {
+            mReaderHost.onTrimMemory(level);
         }
     }
 
@@ -592,7 +688,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (isOriginSaveLoading()) {
             return true;
         }
-        if (mGalleryView == null) {
+        if (mReaderHost == null) {
             return super.onKeyDown(keyCode, event);
         }
         boolean unReverse = !Settings.getReverseVolumePage();
@@ -600,16 +696,16 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (Settings.getVolumePage()) {
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
                 if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT && unReverse) {
-                    mGalleryView.pageRight();
+                    mReaderHost.pageRight();
                 } else {
-                    mGalleryView.pageLeft();
+                    mReaderHost.pageLeft();
                 }
                 return true;
             } else if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
                 if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT && unReverse) {
-                    mGalleryView.pageLeft();
+                    mReaderHost.pageLeft();
                 } else {
-                    mGalleryView.pageRight();
+                    mReaderHost.pageRight();
                 }
                 return true;
             }
@@ -620,24 +716,24 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             case KeyEvent.KEYCODE_PAGE_UP:
             case KeyEvent.KEYCODE_DPAD_UP:
                 if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT) {
-                    mGalleryView.pageRight();
+                    mReaderHost.pageRight();
                 } else {
-                    mGalleryView.pageLeft();
+                    mReaderHost.pageLeft();
                 }
                 return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:
-                mGalleryView.pageLeft();
+                mReaderHost.pageLeft();
                 return true;
             case KeyEvent.KEYCODE_PAGE_DOWN:
             case KeyEvent.KEYCODE_DPAD_DOWN:
                 if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT) {
-                    mGalleryView.pageLeft();
+                    mReaderHost.pageLeft();
                 } else {
-                    mGalleryView.pageRight();
+                    mReaderHost.pageRight();
                 }
                 return true;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                mGalleryView.pageRight();
+                mReaderHost.pageRight();
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_SPACE:
@@ -696,13 +792,13 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             long waitTime = initialDelay * 2L;
             try {
                 transferService.scheduleWithFixedDelay(() -> transHandle.post(() -> {
-                    if (mGalleryView == null) {
+                    if (mReaderHost == null) {
                         return;
                     }
                     if (mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT) {
-                        mGalleryView.pageLeft();
+                        mReaderHost.pageLeft();
                     } else {
-                        mGalleryView.pageRight();
+                        mReaderHost.pageRight();
                     }
                 }), initialDelay, waitTime, TimeUnit.SECONDS);
             } catch (IllegalArgumentException ignore) {
@@ -797,8 +893,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     public void onStopTrackingTouch(SeekBar seekBar) {
         SimpleHandler.getInstance().postDelayed(mHideSliderRunnable, HIDE_SLIDER_DELAY);
         int progress = seekBar.getProgress();
-        if (progress != mCurrentIndex && null != mGalleryView) {
-            mGalleryView.setCurrentPage(progress);
+        if (progress != mCurrentIndex && null != mReaderHost) {
+            mReaderHost.setCurrentPage(progress);
         }
     }
 
@@ -1356,6 +1452,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         private final View mView;
         private final Spinner mScreenRotation;
         private final Spinner mReadingDirection;
+        private final SwitchCompat mModernWebtoonReader;
         private final Spinner mScaleMode;
         private final Spinner mStartPosition;
         private final SeekBar mStartTransferTime;
@@ -1375,6 +1472,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mView = LayoutInflater.from(context).inflate(R.layout.dialog_gallery_menu, null);
             mScreenRotation = mView.findViewById(R.id.screen_rotation);
             mReadingDirection = mView.findViewById(R.id.reading_direction);
+            mModernWebtoonReader = mView.findViewById(R.id.enh_modern_webtoon_reader);
             mScaleMode = mView.findViewById(R.id.page_scaling);
             mStartPosition = mView.findViewById(R.id.start_position);
             mStartTransferTime = mView.findViewById(R.id.start_transfer_time);
@@ -1391,6 +1489,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
             mScreenRotation.setSelection(Settings.getScreenRotation());
             mReadingDirection.setSelection(Settings.getReadingDirection());
+            if (mModernWebtoonReader != null) {
+                mModernWebtoonReader.setChecked(EnhancementSettings.isModernWebtoonReaderEnabled(context));
+            }
             mScaleMode.setSelection(Settings.getPageScaling());
             mStartPosition.setSelection(Settings.getStartPosition());
             mStartTransferTime.setProgress(Settings.getStartTransferTime());
@@ -1432,12 +1533,15 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
         @Override
         public void onClick(DialogInterface dialog, int which) {
-            if (mGalleryView == null) {
+            if (mReaderHost == null) {
                 return;
             }
 
             int screenRotation = mScreenRotation.getSelectedItemPosition();
             int layoutMode = GalleryView.sanitizeLayoutMode(mReadingDirection.getSelectedItemPosition());
+            boolean modernWebtoon = mModernWebtoonReader != null
+                    ? mModernWebtoonReader.isChecked()
+                    : EnhancementSettings.isModernWebtoonReaderEnabled(GalleryActivity.this);
             int scaleMode = GalleryView.sanitizeScaleMode(mScaleMode.getSelectedItemPosition());
             int startPosition = GalleryView.sanitizeStartPosition(mStartPosition.getSelectedItemPosition());
             boolean keepScreenOn = mKeepScreenOn.isChecked();
@@ -1457,6 +1561,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
             Settings.putScreenRotation(screenRotation);
             Settings.putReadingDirection(layoutMode);
+            EnhancementSettings.setModernWebtoonReaderEnabled(GalleryActivity.this, modernWebtoon);
             Settings.putPageScaling(scaleMode);
             Settings.putStartPosition(startPosition);
             Settings.putStartTransferTime(transferTime);
@@ -1493,9 +1598,13 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                     break;
             }
             setRequestedOrientation(orientation);
-            mGalleryView.setLayoutMode(layoutMode);
-            mGalleryView.setScaleMode(scaleMode);
-            mGalleryView.setStartPosition(startPosition);
+            boolean shouldUseModern = layoutMode == GalleryView.LAYOUT_TOP_TO_BOTTOM && modernWebtoon;
+            boolean engineChanged = shouldUseModern != mReaderHost.isModernWebtoonEngine();
+            if (!engineChanged) {
+                mReaderHost.setLayoutMode(layoutMode);
+                mReaderHost.setScaleMode(scaleMode);
+                mReaderHost.setStartPosition(startPosition);
+            }
             if (keepScreenOn) {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             } else {
@@ -1510,15 +1619,19 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             if (mBattery != null) {
                 mBattery.setVisibility(showBattery ? View.VISIBLE : View.GONE);
             }
-            mGalleryView.setPagerInterval(showPageInterval ? getResources().getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0);
-            mGalleryView.setScrollInterval(showPageInterval ? getResources().getDimensionPixelOffset(R.dimen.gallery_scroll_interval) : 0);
+            if (!engineChanged) {
+                mReaderHost.setPageInterval(
+                        showPageInterval ? getResources().getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0,
+                        showPageInterval ? getResources().getDimensionPixelOffset(R.dimen.gallery_scroll_interval) : 0
+                );
+            }
             setScreenLightness(customScreenLightness, screenLightness);
 
             // Update slider
             mLayoutMode = layoutMode;
             updateSlider();
 
-            if (oldReadingFullscreen != readingFullscreen) {
+            if (oldReadingFullscreen != readingFullscreen || engineChanged) {
                 recreate();
             }
         }
