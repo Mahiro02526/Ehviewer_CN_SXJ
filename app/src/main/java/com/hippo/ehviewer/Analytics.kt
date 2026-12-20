@@ -35,20 +35,26 @@ object Analytics {
 
     @JvmStatic
     fun start(context: Context) {
-        analytics = FirebaseAnalytics.getInstance(context)
-        analytics!!.setUserId(Settings.getUserID())
+        // [ENHANCEMENT] Guard Firebase init when google-services.json is absent in fork builds
+        try {
+            analytics = FirebaseAnalytics.getInstance(context)
+            analytics!!.setUserId(Settings.getUserID())
 
-        val locale = Locale.getDefault()
-        var language = locale.getLanguage()
-        if (TextUtils.isEmpty(language)) {
-            language = "none"
+            val locale = Locale.getDefault()
+            var language = locale.getLanguage()
+            if (TextUtils.isEmpty(language)) {
+                language = "none"
+            }
+            val country = locale.getCountry()
+            if (!TextUtils.isEmpty(country)) {
+                language = language + "-" + country
+            }
+            language = language.lowercase(Locale.getDefault())
+            analytics!!.setUserProperty(DEVICE_LANGUAGE, language)
+        } catch (t: Throwable) {
+            Log.w(LOG_TAG, "Firebase Analytics unavailable; disabling analytics", t)
+            analytics = null
         }
-        val country = locale.getCountry()
-        if (!TextUtils.isEmpty(country)) {
-            language = language + "-" + country
-        }
-        language = language.lowercase(Locale.getDefault())
-        analytics!!.setUserProperty(DEVICE_LANGUAGE, language)
     }
 
     @JvmStatic

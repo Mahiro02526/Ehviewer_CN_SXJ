@@ -140,8 +140,16 @@ class AppUpdater(private val name: String, source: BufferedSource) {
 
                     val needUpdate: Boolean
                     // 使用FastJSON的parseObject方法解析JSON内容
-                    val tempUpdateData =
+                    val tempUpdateData = try {
                         JSON.parseObject(FileUtils.read(tempDataFile))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to parse update json", e)
+                        null
+                    }
+                    if (tempUpdateData == null) {
+                        FileUtils.delete(tempDataFile)
+                        return@execute
+                    }
 
                     // Check new data
                     needUpdate = if (instance != null) {
@@ -194,17 +202,16 @@ class AppUpdater(private val name: String, source: BufferedSource) {
                 val currentVersion = BuildConfig.VERSION_NAME
                 val currentVersionCode = BuildConfig.VERSION_CODE
                 var updateResult: Int
+                val remoteVersion = tempUpdateData.getString(VERSION) ?: return false
+                val remoteVersionCode = tempUpdateData.getInteger(VERSION_CODE) ?: 0
                 if (updateData != null) {
                     val version1 = updateData.getString(VERSION) ?: "0.0.0"
-                    val version2 = tempUpdateData.getString(VERSION) ?: "0.0.0"
-                    updateResult = compareVersion(version1, version2)
+                    val oldCode = updateData.getInteger(VERSION_CODE) ?: 0
+                    updateResult = compareVersion(version1, remoteVersion)
                     if (updateResult < 0) {
                         return true
                     } else if (updateResult == 0) {
-                        if (updateData.getInteger(VERSION_CODE) < tempUpdateData.getInteger(
-                                VERSION_CODE
-                            )
-                        ) {
+                        if (oldCode < remoteVersionCode) {
                             return true
                         }
                     }
@@ -212,11 +219,15 @@ class AppUpdater(private val name: String, source: BufferedSource) {
                         return false
                     }
                 }
-                updateResult = compareVersion(currentVersion, tempUpdateData.getString(VERSION))
+                updateResult = compareVersion(currentVersion, remoteVersion)
                 return if (updateResult < 0) {
                     true
-                } else currentVersionCode < tempUpdateData.getInteger(VERSION_CODE)
-            } catch (e: JSONException) {
+                } else if (updateResult == 0) {
+                    currentVersionCode < remoteVersionCode
+                } else {
+                    false
+                }
+            } catch (e: Exception) {
                 Log.e(TAG, e.message, e)
                 Analytics.recordException(e)
                 return false
