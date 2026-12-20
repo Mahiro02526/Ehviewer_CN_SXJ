@@ -4,6 +4,7 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.ImageDecoder.ALLOCATOR_DEFAULT
 import android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
@@ -61,8 +62,10 @@ class Image private constructor(
                 try {
                     mObtainedDrawable =
                         ImageDecoder.decodeDrawable(src) { decoder: ImageDecoder, info: ImageInfo, _: Source ->
+                            // [ENHANCEMENT] Allow hardware allocator for animated drawables when Modern Reader is active
+                            val useHardware = hardware || (info.isAnimated && preferHardwareAnimatedDecoding)
                             decoder.allocator =
-                                if (hardware) ALLOCATOR_DEFAULT else ALLOCATOR_SOFTWARE
+                                if (useHardware) ALLOCATOR_DEFAULT else ALLOCATOR_SOFTWARE
                             // Sadly we must use software memory since we need copy it to tile buffer, fuck glgallery
                             // Idk it will cause how much performance regression
                             val safeScreenWidth = screenWidth.coerceAtLeast(1)
@@ -136,7 +139,9 @@ class Image private constructor(
         (mObtainedDrawable as? BitmapDrawable)?.bitmap?.width ?: mObtainedDrawable!!.intrinsicWidth
     val height = (mObtainedDrawable as? BitmapDrawable)?.bitmap?.height
         ?: mObtainedDrawable!!.intrinsicHeight
-    val isRecycled = mObtainedDrawable == null
+    // [ENHANCEMENT] Evaluate dynamically so recycle() accurately updates recycled state
+    val isRecycled: Boolean
+        get() = mObtainedDrawable == null
 
     private var started = false
 
@@ -165,6 +170,8 @@ class Image private constructor(
 
     private fun updateBitmap() {
         prepareBitmap()
+        // [ENHANCEMENT] Clear previous GIF frame to prevent frame ghosting in legacy GL fallback
+        mBitmap!!.eraseColor(Color.TRANSPARENT)
         mObtainedDrawable!!.draw(Canvas(mBitmap!!))
     }
 
@@ -189,6 +196,12 @@ class Image private constructor(
     fun getDrawable(): Drawable {
         check(obtain()) { "Recycled!" }
         return mObtainedDrawable as Drawable
+    }
+
+    // [ENHANCEMENT] Non-mutating Drawable accessor for ImageWrapper-managed Modern Reader
+    @Synchronized
+    fun peekDrawable(): Drawable? {
+        return mObtainedDrawable
     }
 
     fun texImage(init: Boolean, offsetX: Int, offsetY: Int, width: Int, height: Int) {
@@ -231,7 +244,10 @@ class Image private constructor(
     fun start() {
         if (!started) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                (mObtainedDrawable as AnimatedImageDrawable?)?.start()
+                (mObtainedDrawable as? AnimatedImageDrawable)?.let {
+                    it.start()
+                    started = true
+                }
             }
         }
     }
@@ -252,6 +268,10 @@ class Image private constructor(
     companion object {
         var screenWidth: Int = 0
         var screenHeight: Int = 0
+        // [ENHANCEMENT] Enabled only while Modern Reader is active (never cached in ImageCache)
+        @JvmField
+        @Volatile
+        var preferHardwareAnimatedDecoding: Boolean = false
 
         @JvmStatic
         fun initialize(ehApplication: EhApplication) {

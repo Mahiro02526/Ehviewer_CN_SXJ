@@ -348,4 +348,10 @@ public class ImageWrapper {
     public boolean isRecycled() {
         return mImage.isRecycled();
     }
+
+    // [ENHANCEMENT] Expose underlying Drawable for Modern Reader (RenderThread AnimatedImageDrawable)
+    @androidx.annotation.Nullable
+    public android.graphics.drawable.Drawable peekDrawable() {
+        return mImage.peekDrawable();
+    }
 }
