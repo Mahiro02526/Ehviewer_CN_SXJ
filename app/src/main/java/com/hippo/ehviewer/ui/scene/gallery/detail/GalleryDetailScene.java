@@ -99,6 +99,8 @@ import com.hippo.ehviewer.ui.scene.EhCallback;
 import com.hippo.ehviewer.ui.scene.GalleryCommentsScene;
 import com.hippo.ehviewer.ui.scene.GalleryInfoScene;
 import com.hippo.ehviewer.ui.scene.GalleryPreviewsScene;
+// [ENHANCEMENT] Total image count label in preview footer
+import com.hippo.ehviewer.enhancements.preview.PreviewEnhancements;
 import com.hippo.ehviewer.ui.scene.TransitionNameFactory;
 import com.hippo.ehviewer.ui.scene.download.DownloadsScene;
 import com.hippo.ehviewer.ui.scene.gallery.list.FavoritesScene;
@@ -1209,10 +1211,9 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (gd.previewPages <= 0 || previewSet == null || previewSet.size() == 0) {
             mPreviewText.setText(R.string.no_previews);
             return;
-        } else if (gd.previewPages == 1 ) {
-            mPreviewText.setText(R.string.no_more_previews);
         } else {
-            mPreviewText.setText(R.string.more_previews);
+            // [ENHANCEMENT] Show total image count in gallery detail preview footer
+            mPreviewText.setText(PreviewEnhancements.formatDetailPreviewLabel(mPreviewText.getContext(), gd));
         }
 
         // 只创建限制数量的视图，大幅减少视图数量以提升滚动性能

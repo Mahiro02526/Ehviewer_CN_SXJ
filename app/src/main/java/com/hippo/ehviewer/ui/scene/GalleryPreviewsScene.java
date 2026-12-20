@@ -49,6 +49,11 @@ import com.hippo.ehviewer.client.data.GalleryPreview;
 import com.hippo.ehviewer.client.data.PreviewSet;
 import com.hippo.ehviewer.client.exception.EhException;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
+// [ENHANCEMENT] Preview total count & direct image-number jump
+import com.hippo.ehviewer.enhancements.preview.PreviewEnhancements;
+import com.hippo.ehviewer.enhancements.preview.PreviewJumpController;
+import com.hippo.ehviewer.enhancements.preview.PreviewJumpDialog;
+import com.hippo.ehviewer.enhancements.preview.PreviewJumpMath;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.MainActivity;
 import com.hippo.scene.SceneFragment;
@@ -87,6 +92,9 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     private GalleryPreviewAdapter mAdapter;
     @Nullable
     private GalleryPreviewHelper mHelper;
+    // [ENHANCEMENT] Tracks preview density and pending exact image-number jumps
+    @Nullable
+    private PreviewJumpController mJumpController;
 
     private boolean mHasFirstRefresh = false;
 
@@ -112,6 +120,8 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         }
 
         mGalleryInfo = args.getParcelable(KEY_GALLERY_INFO);
+        // [ENHANCEMENT] Initialize preview jump controller with gallery metadata
+        mJumpController = new PreviewJumpController(mGalleryInfo);
     }
 
     private void onRestore(@NonNull Bundle savedInstanceState) {
@@ -139,7 +149,8 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                               @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         ContentLayout contentLayout = (ContentLayout) inflater.inflate(
                 R.layout.scene_gallery_previews, container, false);
-        contentLayout.hideFastScroll();
+        // [ENHANCEMENT] Enable fast scroll in preview grid
+        contentLayout.showFastScroll();
         mRecyclerView = contentLayout.getRecyclerView();
 
         Context context = getEHContext();
@@ -154,6 +165,13 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         mRecyclerView.setLayoutManager(layoutManager);
         mRecyclerView.setClipToPadding(false);
         mRecyclerView.setOnItemClickListener(this);
+        // [ENHANCEMENT] Keep toolbar visible image range & total count synced on scroll
+        mRecyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                updatePreviewHeader();
+            }
+        });
         int padding = LayoutUtils.dp2pix(context, 4);
         MarginItemDecoration decoration = new MarginItemDecoration(padding, padding, padding, padding, padding);
         mRecyclerView.addItemDecoration(decoration);
@@ -193,6 +211,14 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         super.onViewCreated(view, savedInstanceState);
         setTitle(R.string.gallery_previews);
         setNavigationIcon(R.drawable.v_arrow_left_dark_x24);
+        // [ENHANCEMENT] Display total image count and tap-to-jump subtitle in toolbar
+        updatePreviewHeader();
+    }
+
+    // [ENHANCEMENT] Tapping toolbar title/subtitle opens direct image-number jump dialog
+    @Override
+    public void onClickListener(View view) {
+        openPreviewJumpDialog();
     }
 
     @Override
@@ -210,19 +236,8 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         int id = item.getItemId();
         switch (id) {
             case R.id.action_go_to:
-                if (mHelper == null) {
-                    return true;
-                }
-                int pages = mHelper.getPages();
-                if (pages > 0 && mHelper.canGoTo()) {
-                    GoToDialogHelper helper = new GoToDialogHelper(pages, mHelper.getPageForTop());
-                    AlertDialog dialog = new AlertDialog.Builder(context).setTitle(R.string.go_to)
-                            .setView(R.layout.dialog_go_to)
-                            .setPositiveButton(android.R.string.ok, null)
-                            .create();
-                    dialog.show();
-                    helper.setDialog(dialog);
-                }
+                // [ENHANCEMENT] Open direct image-number jump dialog instead of raw preview-page slider
+                openPreviewJumpDialog();
                 return true;
         }
         return false;
@@ -376,6 +391,92 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         }
     }
 
+    // [ENHANCEMENT] Shared helpers for total count header and direct image-number jump
+    private int resolveTotalImages() {
+        int galleryPages = mGalleryInfo != null ? mGalleryInfo.pages : 0;
+        int previewPages = mHelper != null ? mHelper.getPages() : 0;
+        int loadedCount = mHelper != null ? mHelper.size() : 0;
+        int perPage = mJumpController != null
+                ? mJumpController.getPreviewPerPage(galleryPages, previewPages)
+                : PreviewJumpMath.DEFAULT_PREVIEW_PER_PAGE;
+        return PreviewJumpMath.resolveTotalImages(galleryPages, previewPages, perPage, loadedCount);
+    }
+
+    private void updatePreviewHeader() {
+        PreviewEnhancements.updatePreviewHeader(
+                getView(),
+                getEHContext(),
+                mRecyclerView,
+                mHelper != null ? mHelper.getData() : null,
+                resolveTotalImages()
+        );
+    }
+
+    private void openGalleryReaderAt(int imageIndexZeroBased) {
+        Context context = getEHContext();
+        if (context == null || mGalleryInfo == null) {
+            return;
+        }
+        try {
+            Intent intent = new Intent(context, GalleryActivity.class);
+            intent.setAction(GalleryActivity.ACTION_EH);
+            intent.putExtra(GalleryActivity.DATA_IN_EVENT, true);
+            startActivity(intent);
+            EventBus.getDefault().postSticky(new GalleryActivityEvent(imageIndexZeroBased, mGalleryInfo));
+        } catch (RuntimeException e) {
+            Analytics.recordException(e);
+        }
+    }
+
+    private void openPreviewJumpDialog() {
+        Context context = getEHContext();
+        if (context == null || mHelper == null) {
+            return;
+        }
+        int totalPreviewPages = mHelper.getPages();
+        int totalImages = resolveTotalImages();
+        if (totalImages <= 0 || !mHelper.canGoTo()) {
+            return;
+        }
+        if (mJumpController == null) {
+            mJumpController = new PreviewJumpController(mGalleryInfo);
+        }
+        int perPage = mJumpController.getPreviewPerPage(totalImages, totalPreviewPages);
+        int currentImage = PreviewEnhancements.getTopVisibleImageOneBased(mRecyclerView, mHelper.getData());
+        PreviewJumpDialog.show(
+                context,
+                totalImages,
+                totalPreviewPages,
+                perPage,
+                currentImage,
+                new PreviewJumpDialog.Listener() {
+                    @Override
+                    public void onJumpToImageInPreview(@NonNull PreviewJumpMath.JumpTarget target) {
+                        if (mHelper == null) return;
+                        if (mJumpController != null && mJumpController.tryJumpWithinLoadedItems(
+                                mRecyclerView, mHelper.getData(), target.getImageIndexZeroBased())) {
+                            updatePreviewHeader();
+                            return;
+                        }
+                        if (mJumpController != null) {
+                            mJumpController.setPendingTargetImageIndex(target.getImageIndexZeroBased());
+                        }
+                        if (target.getPreviewPageZeroBased() >= 0
+                                && (totalPreviewPages <= 0 || target.getPreviewPageZeroBased() < totalPreviewPages)) {
+                            mHelper.goTo(target.getPreviewPageZeroBased());
+                        } else {
+                            showTip(R.string.error_out_of_range, LENGTH_LONG);
+                        }
+                    }
+
+                    @Override
+                    public void onOpenReaderAtImage(int imageIndexZeroBased) {
+                        openGalleryReaderAt(imageIndexZeroBased);
+                    }
+                }
+        );
+    }
+
     private void onGetPreviewSetSuccess(Pair<PreviewSet, Integer> result, int taskId) {
         if (null != mHelper && mHelper.isCurrentTask(taskId) && null != mGalleryInfo) {
             PreviewSet previewSet = result.first;
@@ -385,12 +486,34 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                 list.add(previewSet.getGalleryPreview(mGalleryInfo.gid, i));
             }
 
+            // [ENHANCEMENT] Track actual preview page density before updating adapter
+            if (mJumpController != null && size > 0) {
+                int lastPos = list.get(size - 1).getPosition();
+                boolean isLastPage = mGalleryInfo.pages > 0 && (lastPos + 1 >= mGalleryInfo.pages);
+                mJumpController.recordLoadedPage(size, result.second, isLastPage);
+            }
+
             mHelper.onGetPageData(taskId, result.second, 0, list);
+
+            // [ENHANCEMENT] Scroll & highlight exact target thumbnail after a jump, then sync header
+            if (mRecyclerView != null) {
+                mRecyclerView.post(() -> {
+                    if (mJumpController != null && mHelper != null) {
+                        mJumpController.consumeAndScrollIfPending(mRecyclerView, mHelper.getData());
+                    }
+                    updatePreviewHeader();
+                });
+            } else {
+                updatePreviewHeader();
+            }
         }
     }
 
     private void onGetPreviewSetFailure(Exception e, int taskId) {
         if (mHelper != null && mHelper.isCurrentTask(taskId)) {
+            if (mJumpController != null) {
+                mJumpController.clearPendingTarget();
+            }
             mHelper.onGetException(taskId, e);
         }
     }
