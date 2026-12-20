@@ -49,11 +49,13 @@ import com.hippo.ehviewer.client.data.GalleryPreview;
 import com.hippo.ehviewer.client.data.PreviewSet;
 import com.hippo.ehviewer.client.exception.EhException;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
-// [ENHANCEMENT] Preview total count & direct image-number jump
+// [ENHANCEMENT] Preview total count, direct image-number jump, prefetch & scroll badge
 import com.hippo.ehviewer.enhancements.preview.PreviewEnhancements;
 import com.hippo.ehviewer.enhancements.preview.PreviewJumpController;
 import com.hippo.ehviewer.enhancements.preview.PreviewJumpDialog;
 import com.hippo.ehviewer.enhancements.preview.PreviewJumpMath;
+import com.hippo.ehviewer.enhancements.preview.PreviewPrefetchCoordinator;
+import com.hippo.ehviewer.enhancements.preview.PreviewScrollBadgeHelper;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.MainActivity;
 import com.hippo.scene.SceneFragment;
@@ -92,9 +94,16 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     private GalleryPreviewAdapter mAdapter;
     @Nullable
     private GalleryPreviewHelper mHelper;
-    // [ENHANCEMENT] Tracks preview density and pending exact image-number jumps
+    // [ENHANCEMENT] Tracks preview density, pending exact image-number jumps, prefetch cache & live badge
     @Nullable
     private PreviewJumpController mJumpController;
+    @Nullable
+    private PreviewPrefetchCoordinator mPrefetchCoordinator;
+    @Nullable
+    private PreviewScrollBadgeHelper mScrollBadgeHelper;
+    private int mLastRequestedPreviewPage = 0;
+    private int mPreviewScrollDirection = 1;
+    private boolean mInitialLoadPending = true;
 
     private boolean mHasFirstRefresh = false;
 
@@ -120,8 +129,9 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         }
 
         mGalleryInfo = args.getParcelable(KEY_GALLERY_INFO);
-        // [ENHANCEMENT] Initialize preview jump controller with gallery metadata
+        // [ENHANCEMENT] Initialize preview jump controller and cross-page prefetch coordinator
         mJumpController = new PreviewJumpController(mGalleryInfo);
+        mPrefetchCoordinator = new PreviewPrefetchCoordinator(mClient, mGalleryInfo);
     }
 
     private void onRestore(@NonNull Bundle savedInstanceState) {
@@ -165,11 +175,34 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         mRecyclerView.setLayoutManager(layoutManager);
         mRecyclerView.setClipToPadding(false);
         mRecyclerView.setOnItemClickListener(this);
-        // [ENHANCEMENT] Keep toolbar visible image range & total count synced on scroll
+        // [ENHANCEMENT] Keep toolbar visible image range, floating scroll pill & adjacent page prefetch synced
+        mScrollBadgeHelper = new PreviewScrollBadgeHelper(context, contentLayout, () -> {
+            openPreviewJumpDialog();
+            return kotlin.Unit.INSTANCE;
+        });
         mRecyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                if (dy != 0) {
+                    mPreviewScrollDirection = dy > 0 ? 1 : -1;
+                }
                 updatePreviewHeader();
+                if (dy != 0 && mScrollBadgeHelper != null && mHelper != null) {
+                    int[] range = PreviewEnhancements.getVisibleImageRange(mRecyclerView, mHelper.getData());
+                    if (range != null) {
+                        mScrollBadgeHelper.showRange(range[0], range[1], resolveTotalImages());
+                    }
+                }
+            }
+
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && mPrefetchCoordinator != null && mHelper != null) {
+                    int topPage = mHelper.getPageForTop();
+                    if (topPage >= 0 && mHelper.getPages() > 1) {
+                        mPrefetchCoordinator.prefetchAround(topPage, mHelper.getPages(), mPreviewScrollDirection);
+                    }
+                }
             }
         });
         int padding = LayoutUtils.dp2pix(context, 4);
@@ -198,12 +231,28 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                 mHasFirstRefresh = false;
             }
         }
+        if (null != mScrollBadgeHelper) {
+            mScrollBadgeHelper.destroy();
+            mScrollBadgeHelper = null;
+        }
+        if (null != mPrefetchCoordinator) {
+            mPrefetchCoordinator.cancelPrefetches();
+        }
         if (null != mRecyclerView) {
             mRecyclerView.stopScroll();
             mRecyclerView = null;
         }
 
         mAdapter = null;
+    }
+
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+        if (null != mPrefetchCoordinator) {
+            mPrefetchCoordinator.destroy();
+            mPrefetchCoordinator = null;
+        }
     }
 
     @Override
@@ -328,6 +377,24 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                 return;
             }
 
+            mLastRequestedPreviewPage = page;
+            // [ENHANCEMENT] Serve prefetched / GalleryDetail-seeded preview page instantly unless explicit refresh
+            boolean allowCache = mInitialLoadPending || (type != TYPE_REFRESH && type != TYPE_REFRESH_PAGE);
+            mInitialLoadPending = false;
+            if (allowCache && mPrefetchCoordinator != null) {
+                Pair<PreviewSet, Integer> cached = mPrefetchCoordinator.getCachedPage(page);
+                if (cached != null) {
+                    if (mRecyclerView != null) {
+                        mRecyclerView.post(() -> onGetPreviewSetSuccess(cached, taskId));
+                    } else {
+                        onGetPreviewSetSuccess(cached, taskId);
+                    }
+                    return;
+                }
+            } else if (!allowCache && mPrefetchCoordinator != null) {
+                mPrefetchCoordinator.invalidatePage(page);
+            }
+
             String url = EhUrl.getGalleryDetailUrl(mGalleryInfo.gid, mGalleryInfo.token, page, false);
             EhRequest request = new EhRequest();
             request.setMethod(EhClient.METHOD_GET_PREVIEW_SET);
@@ -350,6 +417,7 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                 return;
             }
 
+            mLastRequestedPreviewPage = page;
             String url = EhUrl.getGalleryDetailUrl(mGalleryInfo.gid, mGalleryInfo.token, page, false);
             EhRequest request = new EhRequest();
             request.setMethod(EhClient.METHOD_GET_PREVIEW_SET);
@@ -494,6 +562,12 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
             }
 
             mHelper.onGetPageData(taskId, result.second, 0, list);
+
+            // [ENHANCEMENT] Cache loaded page and silently prefetch adjacent preview pages (+/- 1)
+            if (mPrefetchCoordinator != null) {
+                mPrefetchCoordinator.putLoadedPage(mLastRequestedPreviewPage, result);
+                mPrefetchCoordinator.prefetchAround(mLastRequestedPreviewPage, result.second, mPreviewScrollDirection);
+            }
 
             // [ENHANCEMENT] Scroll & highlight exact target thumbnail after a jump, then sync header
             if (mRecyclerView != null) {

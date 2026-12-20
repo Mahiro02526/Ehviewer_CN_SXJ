@@ -72,6 +72,15 @@ object PreviewEnhancements {
         return range?.first ?: 1
     }
 
+    @JvmStatic
+    fun getVisibleImageRange(
+        recyclerView: RecyclerView?,
+        items: List<GalleryPreview>?
+    ): IntArray? {
+        val range = resolveVisibleImageRange(recyclerView, items) ?: return null
+        return intArrayOf(range.first, range.second)
+    }
+
     private fun resolveVisibleImageRange(
         recyclerView: RecyclerView?,
         items: List<GalleryPreview>?
