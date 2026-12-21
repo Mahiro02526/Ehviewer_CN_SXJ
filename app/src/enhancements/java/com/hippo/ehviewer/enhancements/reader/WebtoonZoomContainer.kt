@@ -55,6 +55,7 @@ class WebtoonZoomContainer @JvmOverloads constructor(
     private var lastPanY = 0f
     private var isPanning = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val touchGuard = ReaderTouchGuard(touchSlop.toFloat())
 
     private var zoomAnimator: ValueAnimator? = null
 
@@ -64,6 +65,7 @@ class WebtoonZoomContainer @JvmOverloads constructor(
             override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
                 zoomAnimator?.cancel()
                 isScaling = true
+                touchGuard.onMultiTouch()
                 return true
             }
 
@@ -94,7 +96,12 @@ class WebtoonZoomContainer @JvmOverloads constructor(
     private val gestureDetector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (!touchGuard.canTriggerSingleTap(isScaling = isScaling, isPanning = isPanning)) {
+                    return false
+                }
                 val listener = gestureListener ?: return false
                 val w = width.coerceAtLeast(1).toFloat()
                 val h = height.coerceAtLeast(1).toFloat()
@@ -111,24 +118,57 @@ class WebtoonZoomContainer @JvmOverloads constructor(
             }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (!touchGuard.canTriggerSingleTap(isScaling = isScaling, isPanning = isPanning)) {
+                    return false
+                }
                 val targetScale = if (currentScale > 1.15f) MIN_SCALE else DOUBLE_TAP_SCALE
                 animateZoomTo(targetScale, e.x, e.y)
                 return true
             }
 
             override fun onLongPress(e: MotionEvent) {
-                if (!isScaling) {
+                if (touchGuard.canTriggerLongPress(
+                        isScaling = isScaling,
+                        isPanning = isPanning,
+                        parentCurrentlyScrolling = isTargetRecyclerScrolling()
+                    )
+                ) {
                     gestureListener?.onLongPressAt(e.x, e.y)
                 }
             }
         }
     )
 
+    fun onRecyclerScrolled() {
+        touchGuard.onScrollObserved()
+        cancelGestureDetector()
+    }
+
+    private fun isTargetRecyclerScrolling(): Boolean {
+        val rv = targetRecyclerView ?: return false
+        return rv.scrollState != RecyclerView.SCROLL_STATE_IDLE
+    }
+
+    private fun cancelGestureDetector(source: MotionEvent? = null) {
+        val now = source?.eventTime ?: android.os.SystemClock.uptimeMillis()
+        val cancel = if (source != null) {
+            MotionEvent.obtain(source).apply { action = MotionEvent.ACTION_CANCEL }
+        } else {
+            MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        }
+        gestureDetector.onTouchEvent(cancel)
+        cancel.recycle()
+    }
+
     fun resetZoom() {
         zoomAnimator?.cancel()
         currentScale = MIN_SCALE
         translateX = 0f
         translateY = 0f
+        isScaling = false
+        isPanning = false
+        touchGuard.onCancel()
+        cancelGestureDetector()
         applyTransform()
     }
 
@@ -142,6 +182,8 @@ class WebtoonZoomContainer @JvmOverloads constructor(
         scaleDetector.onTouchEvent(ev)
 
         if (isScaling || ev.pointerCount > 1) {
+            touchGuard.onMultiTouch()
+            cancelGestureDetector(ev)
             if (actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
                 // Cancel any active RecyclerView drag cleanly when entering pinch-zoom.
                 val cancel = MotionEvent.obtain(ev)
@@ -152,9 +194,36 @@ class WebtoonZoomContainer @JvmOverloads constructor(
             return true
         }
 
-        // Feed single-finger gestures (double-tap, tap zones, long-press) unless touching an explicit button.
-        val hitButton = actionMasked == MotionEvent.ACTION_DOWN && isTouchingClickableButton(ev.x, ev.y)
-        if (!hitButton) {
+        when (actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val hitButton = isTouchingClickableButton(ev.x, ev.y)
+                touchGuard.onDown(
+                    x = ev.x,
+                    y = ev.y,
+                    parentScrolling = isTargetRecyclerScrolling(),
+                    hitInteractiveChild = hitButton
+                )
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                touchGuard.onMultiTouch()
+                cancelGestureDetector(ev)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (touchGuard.onMove(ev.x, ev.y)) {
+                    cancelGestureDetector(ev)
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                touchGuard.onUp()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                touchGuard.onCancel()
+                cancelGestureDetector(ev)
+            }
+        }
+
+        // Feed single-finger gestures (double-tap, tap zones, long-press) only while eligible.
+        if (touchGuard.shouldFeedGestureDetector()) {
             gestureDetector.onTouchEvent(ev)
         }
 
@@ -171,6 +240,7 @@ class WebtoonZoomContainer @JvmOverloads constructor(
                     val dy = ev.y - lastPanY
                     if (!isPanning && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                         isPanning = true
+                        cancelGestureDetector(ev)
                     }
                     if (isPanning) {
                         translateX += dx

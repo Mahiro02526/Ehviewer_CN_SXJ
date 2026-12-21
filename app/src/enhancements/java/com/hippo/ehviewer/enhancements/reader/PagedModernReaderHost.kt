@@ -74,7 +74,7 @@ class PagedModernReaderHost(
         get() = currentLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT
 
     init {
-        Image.preferHardwareAnimatedDecoding = true
+        Image.acquireHardwareAnimatedDecoding()
 
         animationScheduler = ViewportAnimationScheduler(
             maxConcurrent = EnhancementSettings.getMaxConcurrentGifAnimations(context)
@@ -129,12 +129,23 @@ class PagedModernReaderHost(
                 if (dx != 0) {
                     val forwardDelta = if (isRtl) -dx else dx
                     scrollDirection = if (forwardDelta > 0) 1 else -1
+                    for (i in 0 until rv.childCount) {
+                        val child = rv.getChildAt(i) ?: continue
+                        val holder = rv.getChildViewHolder(child) as? PagedPageAdapter.SpreadViewHolder
+                        holder?.zoomContainer?.onParentScrolled()
+                    }
                 }
                 refreshViewportAnimations()
             }
 
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
-                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    for (i in 0 until rv.childCount) {
+                        val child = rv.getChildAt(i) ?: continue
+                        val holder = rv.getChildViewHolder(child) as? PagedPageAdapter.SpreadViewHolder
+                        holder?.zoomContainer?.onParentScrolled()
+                    }
+                } else if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                     updateSnappedSpreadIndex()
                     refreshViewportAnimations()
                     runPrefetchAndEviction(lowMemory = false)
@@ -188,7 +199,7 @@ class PagedModernReaderHost(
     override fun onDestroy() {
         if (destroyed) return
         destroyed = true
-        Image.preferHardwareAnimatedDecoding = false
+        Image.releaseHardwareAnimatedDecoding()
         animationScheduler.clear()
         for (idx in inFlightPages.toList()) {
             provider.cancelRequest(idx)

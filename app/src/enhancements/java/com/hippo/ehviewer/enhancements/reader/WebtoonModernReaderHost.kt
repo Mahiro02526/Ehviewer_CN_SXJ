@@ -64,7 +64,7 @@ class WebtoonModernReaderHost(
     private var destroyed: Boolean = false
 
     init {
-        Image.preferHardwareAnimatedDecoding = true
+        Image.acquireHardwareAnimatedDecoding()
 
         animationScheduler = ViewportAnimationScheduler(
             maxConcurrent = EnhancementSettings.getMaxConcurrentGifAnimations(context)
@@ -130,6 +130,7 @@ class WebtoonModernReaderHost(
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 if (dy != 0) {
                     scrollDirection = if (dy > 0) 1 else -1
+                    zoomContainer.onRecyclerScrolled()
                 }
                 updateCurrentVisibleIndex()
                 refreshViewportAnimations()
@@ -137,7 +138,9 @@ class WebtoonModernReaderHost(
             }
 
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
-                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    zoomContainer.onRecyclerScrolled()
+                } else if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                     refreshViewportAnimations()
                     runPrefetchAndEviction(lowMemory = false)
                 }
@@ -194,7 +197,7 @@ class WebtoonModernReaderHost(
     override fun onDestroy() {
         if (destroyed) return
         destroyed = true
-        Image.preferHardwareAnimatedDecoding = false
+        Image.releaseHardwareAnimatedDecoding()
         animationScheduler.clear()
         for (idx in inFlightPages.toList()) {
             provider.cancelRequest(idx)

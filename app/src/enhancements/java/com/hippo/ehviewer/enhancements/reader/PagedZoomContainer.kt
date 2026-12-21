@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.abs
 
 /**
@@ -53,6 +54,7 @@ class PagedZoomContainer @JvmOverloads constructor(
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val touchGuard = ReaderTouchGuard(touchSlop.toFloat())
     private var zoomAnimator: ValueAnimator? = null
 
     private val scaleDetector = ScaleGestureDetector(
@@ -61,6 +63,7 @@ class PagedZoomContainer @JvmOverloads constructor(
             override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
                 zoomAnimator?.cancel()
                 isScaling = true
+                touchGuard.onMultiTouch()
                 parent?.requestDisallowInterceptTouchEvent(true)
                 return true
             }
@@ -92,7 +95,12 @@ class PagedZoomContainer @JvmOverloads constructor(
     private val gestureDetector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (!touchGuard.canTriggerSingleTap(isScaling = isScaling, isPanning = isPanning)) {
+                    return false
+                }
                 val listener = gestureListener ?: return false
                 val w = width.coerceAtLeast(1).toFloat()
                 val h = height.coerceAtLeast(1).toFloat()
@@ -109,19 +117,48 @@ class PagedZoomContainer @JvmOverloads constructor(
             }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (!touchGuard.canTriggerSingleTap(isScaling = isScaling, isPanning = isPanning)) {
+                    return false
+                }
                 val target = if (currentScale > 1.15f) MIN_SCALE else DOUBLE_TAP_SCALE
                 animateZoomTo(target, e.x, e.y)
                 return true
             }
 
             override fun onLongPress(e: MotionEvent) {
-                if (!isScaling) {
+                if (touchGuard.canTriggerLongPress(
+                        isScaling = isScaling,
+                        isPanning = isPanning,
+                        parentCurrentlyScrolling = isParentRecyclerScrolling()
+                    )
+                ) {
                     val w = width.coerceAtLeast(1).toFloat()
                     gestureListener?.onLongPressAt((e.x / w).coerceIn(0f, 1f))
                 }
             }
         }
     )
+
+    fun onParentScrolled() {
+        touchGuard.onScrollObserved()
+        cancelGestureDetector()
+    }
+
+    private fun isParentRecyclerScrolling(): Boolean {
+        val rv = parent as? RecyclerView ?: return false
+        return rv.scrollState != RecyclerView.SCROLL_STATE_IDLE
+    }
+
+    private fun cancelGestureDetector(source: MotionEvent? = null) {
+        val now = source?.eventTime ?: android.os.SystemClock.uptimeMillis()
+        val cancel = if (source != null) {
+            MotionEvent.obtain(source).apply { action = MotionEvent.ACTION_CANCEL }
+        } else {
+            MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        }
+        gestureDetector.onTouchEvent(cancel)
+        cancel.recycle()
+    }
 
     fun resetZoom() {
         zoomAnimator?.cancel()
@@ -130,6 +167,8 @@ class PagedZoomContainer @JvmOverloads constructor(
         translateY = 0f
         isScaling = false
         isPanning = false
+        touchGuard.onCancel()
+        cancelGestureDetector()
         applyTransform()
     }
 
@@ -140,12 +179,41 @@ class PagedZoomContainer @JvmOverloads constructor(
         scaleDetector.onTouchEvent(ev)
 
         if (isScaling || ev.pointerCount > 1) {
+            touchGuard.onMultiTouch()
+            cancelGestureDetector(ev)
             parent?.requestDisallowInterceptTouchEvent(true)
             return true
         }
 
-        val hitButton = actionMasked == MotionEvent.ACTION_DOWN && isTouchingRetryButton(ev.x, ev.y)
-        if (!hitButton) {
+        when (actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val hitButton = isTouchingRetryButton(ev.x, ev.y)
+                touchGuard.onDown(
+                    x = ev.x,
+                    y = ev.y,
+                    parentScrolling = isParentRecyclerScrolling(),
+                    hitInteractiveChild = hitButton
+                )
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                touchGuard.onMultiTouch()
+                cancelGestureDetector(ev)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (touchGuard.onMove(ev.x, ev.y)) {
+                    cancelGestureDetector(ev)
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                touchGuard.onUp()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                touchGuard.onCancel()
+                cancelGestureDetector(ev)
+            }
+        }
+
+        if (touchGuard.shouldFeedGestureDetector()) {
             gestureDetector.onTouchEvent(ev)
         }
 
@@ -162,6 +230,7 @@ class PagedZoomContainer @JvmOverloads constructor(
                     val dy = ev.y - lastTouchY
                     if (!isPanning && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                         isPanning = true
+                        cancelGestureDetector(ev)
                     }
                     if (isPanning) {
                         val maxTx = maxTranslateX()
@@ -193,7 +262,15 @@ class PagedZoomContainer @JvmOverloads constructor(
             parent?.requestDisallowInterceptTouchEvent(false)
         }
 
-        return super.dispatchTouchEvent(ev)
+        val handledByChild = super.dispatchTouchEvent(ev)
+        // Crucial: return true on single-touch streams not handled by child buttons so parent
+        // RecyclerView registers this view as mFirstTouchTarget and delivers ACTION_CANCEL
+        // immediately when a horizontal swipe is intercepted (preventing orphaned long-presses).
+        return handledByChild || !touchGuard.isSuppressedByChildControl()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        return true
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
