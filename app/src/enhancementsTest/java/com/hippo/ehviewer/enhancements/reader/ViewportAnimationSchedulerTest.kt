@@ -120,4 +120,70 @@ class ViewportAnimationSchedulerTest {
         assertFalse(oldHandle.isRunning)
         assertTrue(newHandle.isRunning)
     }
+
+    @Test
+    fun cachedViewHolderDetachedOffScreenResumesWhenScrolledBackIntoView() {
+        val scheduler = ViewportAnimationScheduler<Int>(maxConcurrent = 4)
+        val gif0 = FakeAnimationHandle()
+        val gif1 = FakeAnimationHandle()
+
+        // Both GIFs load and enter viewport
+        scheduler.register(0, gif0)
+        scheduler.register(1, gif1)
+        scheduler.updateViewport(
+            0, 1000,
+            listOf(
+                VisibleAnimatedItem(0, 0, 500),
+                VisibleAnimatedItem(1, 500, 1000)
+            )
+        )
+        assertEquals(setOf(0, 1), scheduler.activeKeys())
+
+        // Scroll down: GIF 0 detaches into RecyclerView mCachedViews without unbinding
+        scheduler.onViewDetached(0, gif0)
+        scheduler.updateViewport(
+            0, 1000,
+            listOf(VisibleAnimatedItem(1, 0, 600))
+        )
+        assertFalse(gif0.isRunning)
+        assertTrue(gif1.isRunning)
+
+        // Scroll back up: cached ViewHolder re-attaches without calling onBindViewHolder
+        scheduler.register(0, gif0)
+        scheduler.updateViewport(
+            0, 1000,
+            listOf(
+                VisibleAnimatedItem(0, 0, 500),
+                VisibleAnimatedItem(1, 500, 1000)
+            )
+        )
+        assertTrue("Scrolled-back cached GIF must resume playing", gif0.isRunning)
+        assertTrue(gif1.isRunning)
+        assertEquals(2, gif0.startCount)
+    }
+
+    @Test
+    fun loadingSecondGifOnScreenDoesNotFreezeFirstVisibleGif() {
+        val scheduler = ViewportAnimationScheduler<Int>(maxConcurrent = 4)
+        val gif0 = FakeAnimationHandle()
+        val gif1 = FakeAnimationHandle()
+
+        // First GIF loads and plays
+        scheduler.register(0, gif0)
+        scheduler.updateViewport(0, 1000, listOf(VisibleAnimatedItem(0, 0, 480)))
+        assertEquals(setOf(0), scheduler.activeKeys())
+
+        // Second GIF finishes loading in the same viewport
+        scheduler.register(1, gif1)
+        scheduler.updateViewport(
+            0, 1000,
+            listOf(
+                VisibleAnimatedItem(0, 0, 480),
+                VisibleAnimatedItem(1, 500, 980)
+            )
+        )
+        assertEquals(setOf(0, 1), scheduler.activeKeys())
+        assertEquals(1, gif0.startCount) // Did not unnecessarily restart
+        assertEquals(1, gif1.startCount)
+    }
 }

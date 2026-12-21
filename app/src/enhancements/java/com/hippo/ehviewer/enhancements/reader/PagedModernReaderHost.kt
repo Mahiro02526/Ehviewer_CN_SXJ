@@ -119,6 +119,11 @@ class PagedModernReaderHost(
                 override fun onTapMenuArea() = callbacks.onTapMenuArea()
                 override fun onTapSliderArea() = callbacks.onTapSliderArea()
                 override fun onLongPressPage(pageIndex: Int) = callbacks.onLongPressPage(pageIndex)
+            },
+            onAnimationBound = {
+                if (!destroyed) {
+                    recyclerView.post { refreshViewportAnimations() }
+                }
             }
         ).apply {
             isRtl = this@PagedModernReaderHost.isRtl
@@ -156,14 +161,21 @@ class PagedModernReaderHost(
             }
         })
 
+        recyclerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            refreshViewportAnimations()
+        }
+
         recyclerView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
             override fun onChildViewAttachedToWindow(view: View) {
+                val holder = recyclerView.getChildViewHolder(view) as? PagedPageAdapter.SpreadViewHolder
+                holder?.onAttachedToViewport()
+                refreshViewportAnimations()
                 recyclerView.post { refreshViewportAnimations() }
             }
 
             override fun onChildViewDetachedFromWindow(view: View) {
                 val holder = recyclerView.getChildViewHolder(view) as? PagedPageAdapter.SpreadViewHolder
-                holder?.boundPageIndices()?.forEach { animationScheduler.unregister(it) }
+                holder?.onDetachedFromViewport()
                 refreshViewportAnimations()
             }
         })

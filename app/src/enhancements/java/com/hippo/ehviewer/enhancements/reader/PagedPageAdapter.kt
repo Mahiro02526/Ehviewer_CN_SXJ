@@ -29,7 +29,8 @@ class PagedPageAdapter(
     private val onRetryPage: (Int) -> Unit,
     private val onNeedPageData: (Int) -> Unit,
     private val onWidePageDetected: (Int) -> Unit,
-    private val gestureCallbacks: SpreadGestureCallbacks
+    private val gestureCallbacks: SpreadGestureCallbacks,
+    private val onAnimationBound: () -> Unit = {}
 ) : RecyclerView.Adapter<PagedPageAdapter.SpreadViewHolder>() {
 
     interface SpreadGestureCallbacks {
@@ -380,9 +381,10 @@ class PagedPageAdapter(
                 imageView.scaleType = ImageView.ScaleType.FIT_CENTER
                 imageView.setImageDrawable(drawable)
                 if (drawable is Animatable) {
-                    val handle = DrawableAnimationHandle(drawable)
+                    val handle = DrawableAnimationHandle(drawable, imageView, drawable)
                     registeredAnimHandle = handle
                     animationScheduler.register(pageIndex, handle)
+                    onAnimationBound()
                 }
                 return
             }
@@ -402,6 +404,20 @@ class PagedPageAdapter(
                 imageView.visibility = View.VISIBLE
                 imageView.scaleType = ImageView.ScaleType.FIT_CENTER
                 imageView.setImageDrawable(drawable)
+            }
+        }
+
+        fun onAttachedToViewport() {
+            val anim = registeredAnimHandle
+            if (anim != null && boundPageIndex != RecyclerView.NO_POSITION) {
+                animationScheduler.register(boundPageIndex, anim)
+            }
+        }
+
+        fun onDetachedFromViewport() {
+            val anim = registeredAnimHandle
+            if (anim != null && boundPageIndex != RecyclerView.NO_POSITION) {
+                animationScheduler.onViewDetached(boundPageIndex, anim)
             }
         }
 
@@ -493,6 +509,16 @@ class PagedPageAdapter(
             val (leftPage, rightPage) = SpreadLayoutPlanner.visualSlots(spread, isRtl)
             leftSlot.updateProgressIfLoading(leftPage)
             rightSlot.updateProgressIfLoading(rightPage)
+        }
+
+        fun onAttachedToViewport() {
+            leftSlot.onAttachedToViewport()
+            rightSlot.onAttachedToViewport()
+        }
+
+        fun onDetachedFromViewport() {
+            leftSlot.onDetachedFromViewport()
+            rightSlot.onDetachedFromViewport()
         }
 
         fun boundPageIndices(): List<Int> {

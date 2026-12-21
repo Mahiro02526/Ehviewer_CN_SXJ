@@ -148,7 +148,12 @@ class WebtoonModernReaderHost(
         adapter = WebtoonPageAdapter(
             animationScheduler = animationScheduler,
             onRetryPage = ::retryPage,
-            onNeedPageData = ::requestPageIfNeeded
+            onNeedPageData = ::requestPageIfNeeded,
+            onAnimationBound = {
+                if (!destroyed) {
+                    recyclerView.post { refreshViewportAnimations() }
+                }
+            }
         )
         adapter.setPageInterval(initialScrollIntervalPx)
         recyclerView.adapter = adapter
@@ -205,14 +210,15 @@ class WebtoonModernReaderHost(
 
         recyclerView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
             override fun onChildViewAttachedToWindow(view: View) {
+                val holder = recyclerView.getChildViewHolder(view) as? WebtoonPageAdapter.PageViewHolder
+                holder?.onAttachedToViewport()
+                refreshViewportAnimations()
                 recyclerView.post { refreshViewportAnimations() }
             }
 
             override fun onChildViewDetachedFromWindow(view: View) {
                 val holder = recyclerView.getChildViewHolder(view) as? WebtoonPageAdapter.PageViewHolder
-                if (holder != null && holder.boundPageIndex != RecyclerView.NO_POSITION) {
-                    animationScheduler.unregister(holder.boundPageIndex)
-                }
+                holder?.onDetachedFromViewport()
                 refreshViewportAnimations()
             }
         })

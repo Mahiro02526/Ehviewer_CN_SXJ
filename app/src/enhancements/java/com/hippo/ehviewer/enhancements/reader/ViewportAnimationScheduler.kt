@@ -2,6 +2,9 @@ package com.hippo.ehviewer.enhancements.reader
 
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.view.View
+import android.widget.ImageView
 import kotlin.math.abs
 
 /**
@@ -11,36 +14,87 @@ interface AnimationHandle {
     fun start()
     fun stop()
     val isRunning: Boolean
+    fun onDetachedFromWindow() {
+        stop()
+    }
 }
 
 /**
- * Android Drawable adapter wrapping AnimatedImageDrawable / Animatable.
+ * Android Drawable adapter wrapping [AnimatedImageDrawable] / [Animatable] bound to a host [View].
+ *
+ * Prevents two common Android 9–15 RecyclerView GIF freezing bugs:
+ * 1. Starting an AnimatedImageDrawable before its ImageView is attached to the window
+ *    (which can leave RenderThread without a live frame pump even though isRunning == true).
+ * 2. Skipping restart after a cached ViewHolder detaches and re-attaches without rebinding.
  */
 class DrawableAnimationHandle(
-    private val animatable: Animatable
+    private val animatable: Animatable,
+    private val hostView: View? = null,
+    private val drawable: Drawable? = animatable as? Drawable
 ) : AnimationHandle {
 
+    private var runningWhileAttached: Boolean = false
+
     override val isRunning: Boolean
-        get() = animatable.isRunning
+        get() {
+            val attached = hostView?.isAttachedToWindow ?: true
+            return runningWhileAttached && attached && animatable.isRunning
+        }
 
     override fun start() {
+        val view = hostView
+        if (view != null && !view.isAttachedToWindow) {
+            // Defer until onChildViewAttachedToWindow triggers a viewport refresh.
+            runningWhileAttached = false
+            return
+        }
+
+        val targetDrawable = drawable
+        if (view is ImageView && targetDrawable != null) {
+            if (view.drawable !== targetDrawable) {
+                view.setImageDrawable(targetDrawable)
+            }
+            if (targetDrawable.callback !== view) {
+                targetDrawable.callback = view
+            }
+        }
+        targetDrawable?.setVisible(true, false)
+
         if (animatable is AnimatedImageDrawable) {
             animatable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
         }
-        if (!animatable.isRunning) {
+
+        if (!runningWhileAttached || !animatable.isRunning) {
+            // Force a clean stop -> start cycle when re-entering the viewport so RenderThread
+            // always resumes pumping frames even if isRunning was left stale after detach.
+            if (animatable.isRunning) {
+                animatable.stop()
+            }
             animatable.start()
+            runningWhileAttached = true
+            view?.invalidate()
         }
     }
 
     override fun stop() {
+        runningWhileAttached = false
         if (animatable.isRunning) {
             animatable.stop()
         }
+        drawable?.setVisible(false, false)
+    }
+
+    override fun onDetachedFromWindow() {
+        runningWhileAttached = false
+        if (animatable.isRunning) {
+            animatable.stop()
+        }
+        drawable?.setVisible(false, false)
     }
 }
 
 /**
- * Describes a currently visible animated item's vertical position relative to the viewport.
+ * Describes a currently visible animated item's position along the scroll axis relative to the viewport.
  */
 data class VisibleAnimatedItem<K>(
     val key: K,
@@ -49,13 +103,14 @@ data class VisibleAnimatedItem<K>(
 )
 
 /**
- * Viewport-aware scheduler for concurrent GIF/WebP animations in vertical/webtoon scroll.
+ * Viewport-aware scheduler for concurrent GIF/WebP animations in vertical/webtoon & paged readers.
  *
  * Guarantees:
  * - Only animations overlapping the active viewport run.
  * - At most [maxConcurrent] animations run simultaneously, prioritizing those closest to
- *   the viewport vertical center.
- * - Off-screen or detached items are immediately stopped to save RenderThread & memory bandwidth.
+ *   the viewport center.
+ * - Off-screen or detached items are immediately frozen to save RenderThread & memory bandwidth.
+ * - Re-attached cached items cleanly re-register and resume the moment they scroll back into view.
  * - Host lifecycle pause/resume halts and cleanly restores active animations.
  */
 class ViewportAnimationScheduler<K>(
@@ -79,6 +134,17 @@ class ViewportAnimationScheduler<K>(
             existing.stop()
         }
         reconcile()
+    }
+
+    /**
+     * Freezes a key immediately when its ViewHolder detaches from the window, without losing
+     * track of the bound handle in case RecyclerView re-attaches it from mCachedViews.
+     */
+    fun onViewDetached(key: K, handle: AnimationHandle? = null) {
+        val existing = registered[key] ?: return
+        if (handle == null || existing === handle) {
+            existing.onDetachedFromWindow()
+        }
     }
 
     fun unregister(key: K, handle: AnimationHandle? = null) {

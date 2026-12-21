@@ -32,7 +32,8 @@ import kotlin.math.roundToInt
 class WebtoonPageAdapter(
     private val animationScheduler: ViewportAnimationScheduler<Int>,
     private val onRetryPage: (Int) -> Unit,
-    private val onNeedPageData: (Int) -> Unit
+    private val onNeedPageData: (Int) -> Unit,
+    private val onAnimationBound: () -> Unit = {}
 ) : RecyclerView.Adapter<WebtoonPageAdapter.PageViewHolder>() {
 
     companion object {
@@ -431,9 +432,10 @@ class WebtoonPageAdapter(
                 imageView.setImageDrawable(drawable)
 
                 if (drawable is Animatable) {
-                    val handle = DrawableAnimationHandle(drawable)
+                    val handle = DrawableAnimationHandle(drawable, imageView, drawable)
                     registeredAnimHandle = handle
                     animationScheduler.register(position, handle)
+                    onAnimationBound()
                 }
                 return
             }
@@ -453,6 +455,20 @@ class WebtoonPageAdapter(
                 imageView.visibility = View.VISIBLE
                 imageView.scaleType = ImageView.ScaleType.FIT_XY
                 imageView.setImageDrawable(drawable)
+            }
+        }
+
+        fun onAttachedToViewport() {
+            val anim = registeredAnimHandle
+            if (anim != null && boundPageIndex != RecyclerView.NO_POSITION) {
+                animationScheduler.register(boundPageIndex, anim)
+            }
+        }
+
+        fun onDetachedFromViewport() {
+            val anim = registeredAnimHandle
+            if (anim != null && boundPageIndex != RecyclerView.NO_POSITION) {
+                animationScheduler.onViewDetached(boundPageIndex, anim)
             }
         }
 
