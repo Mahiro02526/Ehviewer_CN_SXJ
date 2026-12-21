@@ -48,6 +48,8 @@ import com.hippo.ehviewer.client.parser.GalleryDetailParser;
 import com.hippo.ehviewer.client.parser.GalleryMultiPageViewerParser;
 import com.hippo.ehviewer.client.parser.GalleryPageApiParser;
 import com.hippo.ehviewer.client.parser.GalleryPageParser;
+import com.hippo.ehviewer.enhancements.network.NetworkRetryPolicy;
+import com.hippo.ehviewer.enhancements.network.QuotaCircuitBreaker;
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser;
 import com.hippo.ehviewer.gallery.GalleryProvider2;
 import com.hippo.lib.glgallery.GalleryPageView;
@@ -176,12 +178,20 @@ public final class SpiderQueen implements Runnable {
     private final Object mPageRequestPaceLock = new Object();
     private long mLastPageRequestTime;
     private final AtomicBoolean mTriedMultiPageViewer = new AtomicBoolean(false);
+    // [ENHANCEMENT] Quota 509 circuit breaker, real in-flight Call cancellation, and cached download client
+    private final QuotaCircuitBreaker mQuotaBreaker = new QuotaCircuitBreaker();
+    private final ConcurrentHashMap<Integer, Call> mActiveImageCalls = new ConcurrentHashMap<>();
+    private final java.util.Set<Integer> mCancelledPages = ConcurrentHashMap.newKeySet();
+    private final OkHttpClient mBinaryHttpClient;
+    private volatile OkHttpClient mCachedDownloadClient;
+    private volatile int mCachedDownloadTimeoutSeconds = Integer.MIN_VALUE;
 
     private long receiveBytesBefore;
 
     private SpiderQueen(EhApplication application, @NonNull GalleryInfo galleryInfo) {
         mHttpClient = EhApplication.getOkHttpClient(application);
         mHttpImageClient = EhApplication.getImageOkHttpClient(application);
+        mBinaryHttpClient = EhApplication.getBinaryOkHttpClient(application);
         mSpiderInfoCache = EhApplication.getSpiderInfoCache(application);
         mGalleryInfo = galleryInfo;
         mSpiderDen = new SpiderDen(mGalleryInfo);
@@ -349,6 +359,11 @@ public final class SpiderQueen implements Runnable {
     }
 
     private void notifyGet509(int index) {
+        // [ENHANCEMENT] Trip 509 circuit breaker and drop queued background preloads to stop quota hammering
+        mQuotaBreaker.record509();
+        synchronized (mRequestPageQueue) {
+            mRequestPageQueue2.clear();
+        }
         synchronized (mSpiderListeners) {
             for (OnSpiderListener listener : mSpiderListeners) {
                 listener.onGet509(index);
@@ -533,11 +548,21 @@ public final class SpiderQueen implements Runnable {
     }
 
     public Object forceRequest(int index) {
+        // [ENHANCEMENT] Manual user retry resets 509 circuit breaker and clears cancel flag
+        mQuotaBreaker.resetOnManualRetry();
+        mCancelledPages.remove(index);
         return request(index, true, true, false);
     }
 
     public Object request(int index) {
+        mCancelledPages.remove(index);
         return request(index, true, false, true);
+    }
+
+    // [ENHANCEMENT] Single-page request without duplicate neighbor preload fan-out (for Modern Reader)
+    public Object requestSingle(int index) {
+        mCancelledPages.remove(index);
+        return request(index, true, false, false);
     }
 
     private int getPageState(int index) {
@@ -572,11 +597,18 @@ public final class SpiderQueen implements Runnable {
             return;
         }
 
+        // [ENHANCEMENT] Purge both primary & neighbor preload queues and cancel any in-flight HTTP Call
+        mCancelledPages.add(index);
         synchronized (mRequestPageQueue) {
             mRequestPageQueue.remove(index);
+            mRequestPageQueue2.remove(index);
         }
         synchronized (mDecodeRequestQueue) {
             mDecodeRequestQueue.remove(index);
+        }
+        Call activeCall = mActiveImageCalls.remove(index);
+        if (activeCall != null) {
+            activeCall.cancel();
         }
     }
 
@@ -1751,7 +1783,26 @@ public final class SpiderQueen implements Runnable {
             boolean interrupt = false;
             boolean leakSkipHathKey = false;
 
-            for (int i = 0; i < 5; i++) {
+            int maxAttempts = NetworkRetryPolicy.MAX_ATTEMPTS_TRANSIENT;
+            for (int i = 0; i < maxAttempts; i++) {
+                if (mCancelledPages.contains(index) || Thread.currentThread().isInterrupted()) {
+                    interrupt = true;
+                    error = "Cancelled";
+                    break;
+                }
+                if (i > 0) {
+                    long backoffMs = NetworkRetryPolicy.backoffDelayMs(i - 1, 0);
+                    if (backoffMs > 0L) {
+                        try {
+                            Thread.sleep(backoffMs);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            interrupt = true;
+                            error = "Interrupted";
+                            break;
+                        }
+                    }
+                }
                 String imageUrl = null;
                 String localShowKey;
 
@@ -1855,9 +1906,7 @@ public final class SpiderQueen implements Runnable {
                     Call call = mHttpImageClient.newBuilder()
                             .callTimeout(30, TimeUnit.SECONDS).build()
                             .newCall(new EhRequestBuilder(targetImageUrl, referer).build());
-                    Response response;
-                    try {
-                        response = call.execute();
+                    try (Response response = call.execute()) {
                         targetImageUrl = response.header("location");
                     } catch (IOException | NoSuchElementException e) {
                         error = "GP不足/Insufficient GP";
@@ -1887,6 +1936,10 @@ public final class SpiderQueen implements Runnable {
 
                     Call call = newImageDownloadClient()
                             .newCall(new EhRequestBuilder(targetImageUrl, referer).build());
+                    mActiveImageCalls.put(index, call);
+                    if (mCancelledPages.contains(index)) {
+                        call.cancel();
+                    }
                     Response response = call.execute();
                     ResponseBody responseBody = response.body();
 
@@ -1905,9 +1958,16 @@ public final class SpiderQueen implements Runnable {
                     }
 
                     if (response.code() >= 400) {
-                        // Maybe 404
+                        int code = response.code();
                         response.close();
-                        error = "Bad code: " + response.code();
+                        error = "Bad code: " + code;
+                        int allowed = NetworkRetryPolicy.maxAttemptsForCode(code);
+                        if (allowed < maxAttempts) {
+                            maxAttempts = allowed;
+                        }
+                        if (NetworkRetryPolicy.isNonRetryableHttpCode(code) || i + 1 >= maxAttempts) {
+                            break;
+                        }
                         forceHtml = true;
                         continue;
                     }
@@ -1948,10 +2008,12 @@ public final class SpiderQueen implements Runnable {
                         osPipe.obtain();
                         OutputStream os = osPipe.open();
 
-                        final byte[] data = new byte[1024 * 4];
+                        // [ENHANCEMENT] 32 KB streaming buffer + monotonic stall check (zero Timer thread allocation)
+                        final byte[] data = new byte[1024 * 32];
                         long receivedSize = 0;
+                        long lastProgressElapsedMs = android.os.SystemClock.elapsedRealtime();
 
-                        while (!Thread.currentThread().isInterrupted()) {
+                        while (!Thread.currentThread().isInterrupted() && !mCancelledPages.contains(index)) {
                             int bytesRead = is.read(data);
                             if (bytesRead == -1) {
                                 response.close();
@@ -1963,24 +2025,11 @@ public final class SpiderQueen implements Runnable {
                             if (contentLength > 0) {
                                 mPagePercentMap.put(index, (float) receivedSize / contentLength);
                             }
-                            if (receivedSize == receiveBytesBefore) {
-                                if (downloadSpeedZeroTimeCount == null) {
-                                    try {
-                                        downloadSpeedZeroTimeCount = new Timer();
-                                        cancelDownload = false;
-                                        downloadSpeedZeroTimeCount.schedule(new TimeCount(), 3000);
-                                    } catch (Throwable e) {
-                                        Analytics.recordException(e);
-                                    }
-                                }
-                                if (cancelDownload) {
-                                    cancelTimeCount();
-                                    response.close();
-                                    break;
-                                }
-                            } else {
-                                cancelTimeCount();
-                                receiveBytesBefore = receivedSize;
+                            if (bytesRead > 0) {
+                                lastProgressElapsedMs = android.os.SystemClock.elapsedRealtime();
+                            } else if (android.os.SystemClock.elapsedRealtime() - lastProgressElapsedMs > 3000L) {
+                                response.close();
+                                break;
                             }
                             // Notify listener
                             notifyPageDownload(index, contentLength, receivedSize, bytesRead);
@@ -2056,10 +2105,16 @@ public final class SpiderQueen implements Runnable {
                     updatePageState(index, STATE_FINISHED);
                     return true;
                 } catch (IOException | NoSuchElementException e) {
+                    if (mCancelledPages.contains(index)) {
+                        interrupt = true;
+                        error = "Cancelled";
+                        break;
+                    }
                     e.printStackTrace();
                     error = GetText.getString(R.string.error_socket);
                     forceHtml = true;
                 } finally {
+                    mActiveImageCalls.remove(index);
                     IOUtils.closeQuietly(is);
 
                     if (DEBUG_LOG) {
@@ -2070,6 +2125,12 @@ public final class SpiderQueen implements Runnable {
 
             // Remove download failed image
             mSpiderDen.remove(index);
+
+            // [ENHANCEMENT] Explicitly cancelled off-screen downloads reset to STATE_NONE so revisiting reloads cleanly
+            if (mCancelledPages.remove(index)) {
+                updatePageState(index, STATE_NONE);
+                return true;
+            }
 
             updatePageState(index, STATE_FAILED, error);
             return !interrupt;
@@ -2098,6 +2159,11 @@ public final class SpiderQueen implements Runnable {
                 } else if (!mRequestPageQueue.isEmpty()) {
                     index = mRequestPageQueue.remove();
                 } else if (!mRequestPageQueue2.isEmpty()) {
+                    // [ENHANCEMENT] Pause background preloads while 509 circuit breaker is active
+                    if (mQuotaBreaker.isOpen()) {
+                        mRequestPageQueue2.clear();
+                        return false;
+                    }
                     index = mRequestPageQueue2.remove();
                 } else if (mDownloadPage >= 0 && mDownloadPage < size) {
                     index = mDownloadPage;
@@ -2377,17 +2443,25 @@ public final class SpiderQueen implements Runnable {
 
     /**
      * 为这一张图创建客户端。设置大于 0 时作为读超时，连续这段时间没有新字节就中断；
-     * 0 沿用 {@code mHttpClient} 默认的 10 秒，避免 OkHttp 把 {@code readTimeout(0)} 当成不限时。
+     * 0 沿用 {@code mBinaryHttpClient} 默认的 10 秒，避免 OkHttp 把 {@code readTimeout(0)} 当成不限时。
      */
     private OkHttpClient newImageDownloadClient() {
         int readTimeoutSeconds = Settings.getDownloadTimeout();
         if (readTimeoutSeconds <= 0) {
-            return mHttpClient;
+            return mBinaryHttpClient;
         }
-        return mHttpClient.newBuilder()
+        // [ENHANCEMENT] Cache derived timeout client & bypass OkHttp 50MB http_cache for binary images
+        OkHttpClient cached = mCachedDownloadClient;
+        if (cached != null && mCachedDownloadTimeoutSeconds == readTimeoutSeconds) {
+            return cached;
+        }
+        OkHttpClient built = mBinaryHttpClient.newBuilder()
                 .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
                 .addNetworkInterceptor(chain -> applyHttp1ReadTimeout(chain, readTimeoutSeconds))
                 .build();
+        mCachedDownloadClient = built;
+        mCachedDownloadTimeoutSeconds = readTimeoutSeconds;
+        return built;
     }
 
     /**

@@ -27,6 +27,7 @@ import androidx.annotation.NonNull;
 import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.Hosts;
 import com.hippo.ehviewer.Settings;
+import com.hippo.ehviewer.enhancements.network.SmartDnsCache;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -120,14 +121,25 @@ public class EhHosts implements Dns {
     }
 
     private final Hosts hosts;
-    private static DnsOverHttps dnsOverHttps;
+    private final SmartDnsCache dnsCache = new SmartDnsCache();
+    private final DnsOverHttps dnsOverHttps;
 
     public EhHosts(Context context) {
         hosts = EhApplication.getHosts(context);
+        // [ENHANCEMENT] Use cacheable RFC 8484 GET DoH on Cloudflare Anycast (1.1.1.1) backed by shared http_cache
         DnsOverHttps.Builder builder = new DnsOverHttps.Builder()
-                .client(new OkHttpClient.Builder().cache(EhApplication.getOkHttpCache(context)).build())
-                .url(HttpUrl.get("https://77.88.8.1/dns-query"));
-        dnsOverHttps = builder.post(true).build();
+                .client(new OkHttpClient.Builder()
+                        .cache(EhApplication.getOkHttpCache(context))
+                        .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                        .build())
+                .url(HttpUrl.get("https://1.1.1.1/dns-query"))
+                .bootstrapDnsHosts(
+                        Hosts.toInetAddress("1.1.1.1", "1.1.1.1"),
+                        Hosts.toInetAddress("1.0.0.1", "1.0.0.1")
+                )
+                .post(false);
+        dnsOverHttps = builder.build();
     }
 
     private static void put(Map<String, List<InetAddress>> map, String host, String... ips) {
@@ -142,28 +154,39 @@ public class EhHosts implements Dns {
     @NonNull
     @Override
     public List<InetAddress> lookup(@NonNull String hostname) throws UnknownHostException {
+        // 1. User custom hosts always take priority (defensive copy, IPv4-first, thread-safe)
         List<InetAddress> inetAddresses = hosts.getList(hostname);
         if (inetAddresses != null && !inetAddresses.isEmpty()) {
-            Collections.shuffle(inetAddresses, new Random(System.currentTimeMillis()));
-            return inetAddresses;
+            return SmartDnsCache.orderIpv4First(inetAddresses);
         }
+        // 2. Built-in hosts (never mutate shared static list; IPv4-first avoids IPv6 connect stalls)
         if (Settings.getBuiltInHosts() || Settings.getBuiltEXHosts()) {
             inetAddresses = builtInHosts.get(hostname);
-            if (inetAddresses != null) {
-                Collections.shuffle(inetAddresses, new Random(System.currentTimeMillis()));
-                return inetAddresses;
+            if (inetAddresses != null && !inetAddresses.isEmpty()) {
+                return SmartDnsCache.orderIpv4First(inetAddresses);
             }
         }
+        // 3. Thread-safe 5-minute TTL RAM cache for dynamic DoH / system DNS lookups
+        List<InetAddress> cached = dnsCache.get(hostname);
+        if (cached != null && !cached.isEmpty()) {
+            return cached;
+        }
+        // 4. Cacheable GET DoH lookup with graceful fallback to system DNS
         if (Settings.getDoH()) {
-            inetAddresses = dnsOverHttps.lookup(hostname);
-            if (!inetAddresses.isEmpty()) {
-                Collections.shuffle(inetAddresses, new Random(System.currentTimeMillis()));
-                return inetAddresses;
+            try {
+                inetAddresses = dnsOverHttps.lookup(hostname);
+                if (!inetAddresses.isEmpty()) {
+                    return dnsCache.put(hostname, inetAddresses);
+                }
+            } catch (UnknownHostException ignored) {
+                // Fall back to system DNS if DoH resolver is temporarily unreachable
             }
         }
         try {
             inetAddresses = Arrays.asList(InetAddress.getAllByName(hostname));
-            Collections.shuffle(inetAddresses, new Random(System.currentTimeMillis()));
+            if (!inetAddresses.isEmpty()) {
+                return dnsCache.put(hostname, inetAddresses);
+            }
             return inetAddresses;
         } catch (NullPointerException e) {
             UnknownHostException unknownHostException =

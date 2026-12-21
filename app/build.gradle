@@ -30,8 +30,8 @@ android {
         // [ENHANCEMENT] Target Android 10+ (API 29+) and Android 15 (API 35) for latest privacy & OS compliance
         minSdkVersion 29
         targetSdkVersion 35
-        versionCode 116
-        versionName "2.0.2.11-kf.6"
+        versionCode 117
+        versionName "2.0.2.11-kf.7"
         vectorDrawables.useSupportLibrary = true
         resourceConfigurations += ['zh', 'zh-rCN', 'zh-rHK', 'zh-rTW', 'es', 'ja', 'ko', 'fr', 'de', 'th']
         testOptions.unitTests.includeAndroidResources = true
@@ -178,6 +178,8 @@ dependencies {
     // 还是旧版稳定好用
     implementation 'com.squareup.okhttp3:okhttp:3.14.7'
     implementation 'com.squareup.okhttp3:okhttp-dnsoverhttps:3.14.7'
+    // [ENHANCEMENT] Pure-Java Brotli decoder for ~20-30% smaller HTML/API responses on OkHttp 3.14.x
+    implementation 'org.brotli:dec:0.1.2'
     implementation 'com.github.xiaojieonly:Android-Request-Inspector-WebView:70403bb'
 
     implementation 'org.ccil.cowan.tagsoup:tagsoup:1.2.1'

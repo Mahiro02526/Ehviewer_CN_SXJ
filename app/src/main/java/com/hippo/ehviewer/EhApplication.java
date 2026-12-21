@@ -54,6 +54,7 @@ import com.hippo.ehviewer.client.data.GalleryDetail;
 import com.hippo.ehviewer.client.data.userTag.UserTagList;
 import com.hippo.ehviewer.download.ArchiverDownloader;
 import com.hippo.ehviewer.download.DownloadManager;
+import com.hippo.ehviewer.enhancements.network.BrotliInterceptor;
 import com.hippo.ehviewer.spider.SpiderDen;
 import com.hippo.ehviewer.ui.CommonOperations;
 import com.hippo.lib.image.Image;
@@ -122,7 +123,9 @@ public class EhApplication extends RecordingApplication {
     private EhCookieStore mEhCookieStore;
     private EhClient mEhClient;
     private EhProxySelector mEhProxySelector;
+    private EhHosts mEhHosts;
     private OkHttpClient mOkHttpClient;
+    private OkHttpClient mBinaryOkHttpClient;
     private OkHttpClient mImageOkHttpClient;
     private Cache mOkHttpCache;
     private ImageBitmapHelper mImageBitmapHelper;
@@ -375,34 +378,38 @@ public class EhApplication extends RecordingApplication {
     }
 
     @NonNull
+    public static EhHosts getEhHosts(@NonNull Context context) {
+        EhApplication application = ((EhApplication) context.getApplicationContext());
+        if (application.mEhHosts == null) {
+            application.mEhHosts = new EhHosts(application);
+        }
+        return application.mEhHosts;
+    }
+
+    @NonNull
     public static OkHttpClient getOkHttpClient(@NonNull Context context) {
         EhApplication application = ((EhApplication) context.getApplicationContext());
         if (application.mOkHttpClient == null) {
-//            Dispatcher dispatcher = new Dispatcher();
-//            dispatcher.setMaxRequestsPerHost(4);
-            
-            // 创建优化的连接池 - 针对后台下载优化
-            // 最多保持 10 个连接，每个连接保持 5 分钟，适合后台长时间下载
+            // [ENHANCEMENT] Shared 12-socket ConnectionPool, Brotli+Gzip HTML compression, shared TTL DNS,
+            // and fixed Set-Cookie WebView flush guard (only flush when Set-Cookie header is actually present)
             ConnectionPool connectionPool = new ConnectionPool(
-                    10,  // 最大空闲连接数
-                    5,   // 连接保活时间（分钟）
+                    12,
+                    5,
                     TimeUnit.MINUTES
             );
-            
+
             OkHttpClient.Builder builder = new OkHttpClient.Builder()
                     .followRedirects(true)
                     .followSslRedirects(true)
                     .connectTimeout(10, TimeUnit.SECONDS)
                     .readTimeout(10, TimeUnit.SECONDS)
                     .writeTimeout(10, TimeUnit.SECONDS)
-//                    .callTimeout(10, TimeUnit.SECONDS)
-                    .connectionPool(connectionPool)  // 添加优化的连接池
-                    .retryOnConnectionFailure(true)  // 连接失败时重试
+                    .connectionPool(connectionPool)
+                    .retryOnConnectionFailure(true)
                     .cookieJar(getEhCookieStore(application))
                     .cache(getOkHttpCache(application))
-//                    .hostnameVerifier((hostname, session) -> true)
-//                    .dispatcher(dispatcher)
-                    .dns(new EhHosts(application))
+                    .dns(getEhHosts(application))
+                    .addInterceptor(BrotliInterceptor.INSTANCE)
                     .addNetworkInterceptor(sprocket -> {
                         try {
                             return sprocket.proceed(sprocket.request());
@@ -412,12 +419,13 @@ public class EhApplication extends RecordingApplication {
                     })
                     .addNetworkInterceptor(chain -> {
                         Response response = chain.proceed(chain.request());
-                        // 同步Cookie到WebView
-                        if (response.headers("Set-Cookie") != null) {
+                        // 同步Cookie到WebView — only when response actually returned Set-Cookie headers
+                        List<String> setCookies = response.headers("Set-Cookie");
+                        if (!setCookies.isEmpty()) {
                             try {
                                 CookieManager cookieManager = CookieManager.getInstance();
                                 String url = chain.request().url().toString();
-                                for (String header : response.headers("Set-Cookie")) {
+                                for (String header : setCookies) {
                                     cookieManager.setCookie(url, header);
                                 }
                                 cookieManager.flush();
@@ -472,67 +480,36 @@ public class EhApplication extends RecordingApplication {
         return application.mOkHttpClient;
     }
 
+    /**
+     * [ENHANCEMENT] Shared-pool, cache-free OkHttpClient for binary images & thumbnails.
+     * Prevents large GIFs/images (already cached in SpiderDen / Conaco) from duplicating disk writes
+     * or evicting HTML/API/DoH entries from the 50MB OkHttp http_cache, while reusing TCP/TLS sockets.
+     */
+    @NonNull
+    public static OkHttpClient getBinaryOkHttpClient(@NonNull Context context) {
+        EhApplication application = ((EhApplication) context.getApplicationContext());
+        if (application.mBinaryOkHttpClient == null) {
+            OkHttpClient.Builder builder = getOkHttpClient(application).newBuilder()
+                    .cache(null);
+            builder.interceptors().remove(BrotliInterceptor.INSTANCE);
+            application.mBinaryOkHttpClient = builder.build();
+        }
+        return application.mBinaryOkHttpClient;
+    }
+
     @NonNull
     public static OkHttpClient getImageOkHttpClient(@NonNull Context context) {
         EhApplication application = ((EhApplication) context.getApplicationContext());
         if (application.mImageOkHttpClient == null) {
-            OkHttpClient.Builder builder = new OkHttpClient.Builder()
+            // [ENHANCEMENT] Derive from shared-pool binary client so redirect probes reuse ConnectionPool & EhHosts
+            application.mImageOkHttpClient = getBinaryOkHttpClient(application).newBuilder()
                     .followRedirects(false)
                     .followSslRedirects(false)
                     .connectTimeout(20, TimeUnit.SECONDS)
                     .readTimeout(20, TimeUnit.SECONDS)
                     .writeTimeout(20, TimeUnit.SECONDS)
                     .callTimeout(20, TimeUnit.SECONDS)
-                    .cookieJar(getEhCookieStore(application))
-                    .cache(getOkHttpCache(application))
-//                    .hostnameVerifier((hostname, session) -> true)
-                    .dns(new EhHosts(application))
-                    .addNetworkInterceptor(sprocket -> {
-                        try {
-                            return sprocket.proceed(sprocket.request());
-                        } catch (NullPointerException e) {
-                            throw new NullPointerException(e.getMessage());
-                        }
-                    })
-                    .proxySelector(getEhProxySelector(application));
-            if (Settings.getDF() && AppHelper.checkVPN(context)) {
-                if (Build.VERSION.SDK_INT < 29) {
-                    Security.insertProviderAt(Conscrypt.newProvider(), 1);
-                    builder.connectionSpecs(Collections.singletonList(ConnectionSpec.MODERN_TLS));
-                    try {
-                        TrustManagerFactory trustManagerFactory = TrustManagerFactory.getInstance(
-                                TrustManagerFactory.getDefaultAlgorithm());
-                        trustManagerFactory.init((KeyStore) null);
-                        TrustManager[] trustManagers = trustManagerFactory.getTrustManagers();
-                        if (trustManagers.length != 1 || !(trustManagers[0] instanceof X509TrustManager)) {
-                            throw new IllegalStateException("Unexpected default trust managers:" + Arrays.toString(trustManagers));
-                        }
-                        X509TrustManager trustManager = (X509TrustManager) trustManagers[0];
-                        SSLContext sslContext = SSLContext.getInstance("TLS", "Conscrypt");
-                        sslContext.init(null, trustManagers, null);
-                        builder.sslSocketFactory(new EhSSLSocketFactoryLowSDK(sslContext.getSocketFactory()), trustManager);
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                        builder.sslSocketFactory(new EhSSLSocketFactoryLowSDK(new EhSSLSocketFactory()), new EhX509TrustManager());
-                    }
-                } else {
-                    try {
-                        TrustManagerFactory trustManagerFactory = TrustManagerFactory.getInstance(
-                                TrustManagerFactory.getDefaultAlgorithm());
-                        trustManagerFactory.init((KeyStore) null);
-                        TrustManager[] trustManagers = trustManagerFactory.getTrustManagers();
-                        if (trustManagers.length != 1 || !(trustManagers[0] instanceof X509TrustManager)) {
-                            throw new IllegalStateException("Unexpected default trust managers:" + Arrays.toString(trustManagers));
-                        }
-                        X509TrustManager trustManager = (X509TrustManager) trustManagers[0];
-                        builder.sslSocketFactory(new EhSSLSocketFactory(), trustManager);
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                        builder.sslSocketFactory(new EhSSLSocketFactory(), new EhX509TrustManager());
-                    }
-                }
-            }
-            application.mImageOkHttpClient = builder.build();
+                    .build();
         }
 
         return application.mImageOkHttpClient;
@@ -561,8 +538,8 @@ public class EhApplication extends RecordingApplication {
             builder.hasDiskCache = true;
             builder.diskCacheDir = new File(context.getCacheDir(), "thumb");
             builder.diskCacheMaxSize = 320 * 1024 * 1024; // 320MB
-            builder.okHttpClient = getOkHttpClient(context);
-//            builder.okHttpClient = getImageOkHttpClient(context);
+            // [ENHANCEMENT] Reuse shared ConnectionPool/EhHosts without duplicating thumbnails into 50MB http_cache
+            builder.okHttpClient = getBinaryOkHttpClient(context);
             builder.objectHelper = getImageBitmapHelper(context);
             builder.debug = DEBUG_CONACO;
             application.mConaco = builder.build();

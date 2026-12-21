@@ -139,6 +139,21 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
         }
     }
 
+    // [ENHANCEMENT] Single-page request for Modern Reader (avoids duplicate SpiderQueen neighbor preload queue)
+    @Override
+    protected void onRequestSingle(int index) {
+        if (mSpiderQueen != null) {
+            Object object = mSpiderQueen.requestSingle(index);
+            if (object instanceof Float) {
+                notifyPagePercent(index, (Float) object);
+            } else if (object instanceof String) {
+                notifyPageFailed(index, (String) object);
+            } else if (object == null) {
+                notifyPageWait(index);
+            }
+        }
+    }
+
     @Override
     protected void onForceRequest(int index) {
         if (mSpiderQueen != null) {

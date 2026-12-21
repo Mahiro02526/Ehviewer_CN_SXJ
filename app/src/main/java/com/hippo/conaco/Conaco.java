@@ -51,7 +51,7 @@ public class Conaco<V> {
     private ValueCache<V> mCache;
     private OkHttpClient mOkHttpClient;
     private Register<V> mRegister;
-    private final SerialThreadExecutor mDiskExecutor;
+    private final ThreadPoolExecutor mDiskExecutor;
     private final ThreadPoolExecutor mNetworkExecutor;
     private final AtomicInteger mIdGenerator;
     private final boolean mDebug;
@@ -71,11 +71,17 @@ public class Conaco<V> {
 
         mRegister = new Register<>();
 
-        mDiskExecutor = new SerialThreadExecutor(3000L, new LinkedList<>(),
+        // [ENHANCEMENT] Tuned thumbnail executors for HTTP/2 multiplexing (2 disk + 5 network threads)
+        ThreadPoolExecutor diskExecutor = new ThreadPoolExecutor(2, 2, 5L, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(),
                 new PriorityThreadFactory("Conaco-Disk", Process.THREAD_PRIORITY_BACKGROUND));
-        mNetworkExecutor = new ThreadPoolExecutor(3, 3, 5L, TimeUnit.SECONDS,
+        diskExecutor.allowCoreThreadTimeOut(true);
+        mDiskExecutor = diskExecutor;
+        ThreadPoolExecutor networkExecutor = new ThreadPoolExecutor(5, 5, 5L, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(),
                 new PriorityThreadFactory("Conaco-Network", Process.THREAD_PRIORITY_BACKGROUND));
+        networkExecutor.allowCoreThreadTimeOut(true);
+        mNetworkExecutor = networkExecutor;
 
         mIdGenerator = new AtomicInteger();
 

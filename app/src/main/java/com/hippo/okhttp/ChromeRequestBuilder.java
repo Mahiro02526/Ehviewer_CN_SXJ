@@ -54,8 +54,8 @@ sec-ch-ua-mobile: ?0
 sec-ch-ua-platform: "Windows"
  */
         // domain fronting
+        // [ENHANCEMENT] Let OkHttp manage Host / HTTP/2 :authority and cross-host redirects automatically
         url(url);
-        addHeader("Host", host);
         addHeader("User-Agent", CHROME_USER_AGENT);
         addHeader("Accept", CHROME_ACCEPT);
 //        addHeader("Accept-Encoding", CHROME_ACCEPT_ENCODING);

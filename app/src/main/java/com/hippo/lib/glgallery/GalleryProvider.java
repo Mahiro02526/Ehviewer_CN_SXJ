@@ -89,6 +89,16 @@ public abstract class GalleryProvider {
         }
     }
 
+    // [ENHANCEMENT] Single-page request without provider-side neighbor fan-out (prevents 2x double preloading in Modern Reader)
+    public final void requestSingle(int index) {
+        ImageWrapper imageWrapper = mImageCache.get(index);
+        if (imageWrapper != null) {
+            notifyPageSucceed(index, imageWrapper);
+        } else {
+            onRequestSingle(index);
+        }
+    }
+
     public final void forceRequest(int index) {
         onForceRequest(index);
     }
@@ -98,6 +108,10 @@ public abstract class GalleryProvider {
     }
 
     protected abstract void onRequest(int index);
+
+    protected void onRequestSingle(int index) {
+        onRequest(index);
+    }
 
     protected abstract void onForceRequest(int index);
 

@@ -486,7 +486,7 @@ class WebtoonModernReaderHost(
         if (adapter.isPageLoaded(index) || index in inFlightPages) return
         inFlightPages.add(index)
         adapter.setPageWait(index)
-        provider.request(index)
+        provider.requestSingle(index)
     }
 
     private fun retryPage(index: Int) {
