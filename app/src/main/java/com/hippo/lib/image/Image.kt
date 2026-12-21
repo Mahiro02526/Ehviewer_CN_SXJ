@@ -21,6 +21,7 @@ import androidx.core.graphics.drawable.toDrawable
 import com.hippo.ehviewer.EhApplication
 import java.io.FileInputStream
 import java.nio.channels.FileChannel
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
 import androidx.core.graphics.createBitmap
@@ -75,10 +76,13 @@ class Image private constructor(
                                 info.size.height / safeScreenHeight
                             ).coerceAtLeast(1)
                             // 矮图保持 1:1，位移才能按 CSS 像素裁切。只有高于屏幕的大图才按文件大小抽样。
+                            // [ENHANCEMENT] Never downsample wide preview sprite sheets (e.g. gt200 multi-row sheets)
+                            val isSpriteSheet = info.size.width > info.size.height * 2 && info.size.height <= 2400
                             val fileSample =
-                                if (info.size.height > safeScreenHeight) (simpleSize ?: 1) else 1
+                                if (!isSpriteSheet && info.size.height > safeScreenHeight) (simpleSize ?: 1) else 1
+                            val effectiveScreenSample = if (isSpriteSheet) 1 else screenSize
                             decoder.setTargetSampleSize(
-                                max(screenSize, fileSample)
+                                max(effectiveScreenSample, fileSample)
                             )
                             // Don't
                         }
@@ -268,10 +272,28 @@ class Image private constructor(
     companion object {
         var screenWidth: Int = 0
         var screenHeight: Int = 0
-        // [ENHANCEMENT] Enabled only while Modern Reader is active (never cached in ImageCache)
+        // [ENHANCEMENT] Ref-counted flag so GalleryActivity.recreate() never clears hardware GIF decoding
+        private val hardwareAnimatedRefCount = AtomicInteger(0)
+
         @JvmField
         @Volatile
         var preferHardwareAnimatedDecoding: Boolean = false
+
+        @JvmStatic
+        fun acquireHardwareAnimatedDecoding() {
+            if (hardwareAnimatedRefCount.incrementAndGet() > 0) {
+                preferHardwareAnimatedDecoding = true
+            }
+        }
+
+        @JvmStatic
+        fun releaseHardwareAnimatedDecoding() {
+            val remaining = hardwareAnimatedRefCount.decrementAndGet()
+            if (remaining <= 0) {
+                hardwareAnimatedRefCount.set(0)
+                preferHardwareAnimatedDecoding = false
+            }
+        }
 
         @JvmStatic
         fun initialize(ehApplication: EhApplication) {

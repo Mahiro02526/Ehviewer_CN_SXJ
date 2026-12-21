@@ -46,6 +46,11 @@ class PreviewPrefetchCoordinator(
         cache.invalidate(page)
     }
 
+    fun clearCache() {
+        cancelPrefetches()
+        cache.clear()
+    }
+
     fun prefetchAround(currentPage: Int, totalPreviewPages: Int, scrollDirection: Int) {
         val ehClient = client ?: return
         val info = galleryInfo ?: return

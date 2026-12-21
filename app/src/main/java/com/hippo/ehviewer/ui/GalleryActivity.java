@@ -1815,6 +1815,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
         @Override
         public void run() {
+            // [ENHANCEMENT] Avoid BadTokenException if activity is finishing when queued UI task runs
+            if (isFinishing() || isDestroyed()) {
+                mNotifyTaskPool.push(this);
+                return;
+            }
             switch (mKey) {
                 case KEY_LAYOUT_MODE:
                     GalleryActivity.this.mLayoutMode = mValue;
