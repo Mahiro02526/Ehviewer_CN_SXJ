@@ -65,4 +65,62 @@
         <item>4</item>
         <item>5</item>
     </string-array>
+
+    <!-- Reader Tap Zones -->
+    <string name="enh_reader_tap_zone_title">点击翻页区域</string>
+    <string-array name="enh_tap_zone_entries">
+        <item>标准（左 / 中 / 右）</item>
+        <item>仅滑动翻页（仅中间呼出菜单）</item>
+        <item>单手模式（底部区域下一页）</item>
+        <item>反转左右（左手模式）</item>
+    </string-array>
+    <string-array name="enh_tap_zone_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
+
+    <!-- Webtoon Smooth Auto-Scroll -->
+    <string name="enh_autoscroll_play">继续自动滚动</string>
+    <string name="enh_autoscroll_pause">暂停自动滚动</string>
+    <string name="enh_autoscroll_slower">减慢滚动速度</string>
+    <string name="enh_autoscroll_faster">加快滚动速度</string>
+    <string name="enh_autoscroll_stop">停止自动滚动</string>
+    <string name="enh_autoscroll_reached_end">已滚动到画廊末尾</string>
+
+    <!-- Per-Gallery Reading Direction & Bookmarks -->
+    <string name="enh_reader_per_gallery_direction">阅读方向仅对当前画廊生效</string>
+    <string name="enh_bookmark_toggle">页内书签</string>
+    <string name="enh_bookmark_add">添加本页书签</string>
+    <string name="enh_bookmark_remove">移除本页书签</string>
+    <string name="enh_bookmark_added_toast">已收藏第 %1$d 页书签</string>
+    <string name="enh_bookmark_removed_toast">已取消第 %1$d 页书签</string>
+    <string name="enh_bookmarks_title">页内书签（%1$d）</string>
+    <string name="enh_bookmarks_empty">当前画廊暂无书签。\n点击底部栏书签图标即可收藏当前页。</string>
+    <string name="enh_bookmarks_page_item">第 %1$d 页</string>
+    <string name="enh_bookmarks_clear_all">全部清空</string>
+    <string name="enh_bookmarks_button">书签（%1$d）</string>
+
+    <!-- Batch Retry Failed Pages & Preload Buffer -->
+    <string name="enh_reader_retry_failed_pill">重试 %1$d 张失败</string>
+    <string name="enh_reader_retry_failed_button">一键重试 %1$d 张失败页</string>
+    <string name="enh_reader_retrying_failed_toast">正在重试 %1$d 张失败页面…</string>
+    <string name="enh_reader_no_failed_toast">当前没有加载失败的页面</string>
+    <string name="enh_reader_preload_ahead_label">预加载页数：%1$d 页</string>
+    <string name="enh_reader_preload_ahead_title">阅读预加载缓冲</string>
+    <string-array name="enh_preload_ahead_entries">
+        <item>2 页（省流量）</item>
+        <item>3 页（均衡）</item>
+        <item>5 页（默认）</item>
+        <item>8 页（流畅）</item>
+        <item>12 页（最大）</item>
+    </string-array>
+    <string-array name="enh_preload_ahead_values">
+        <item>2</item>
+        <item>3</item>
+        <item>5</item>
+        <item>8</item>
+        <item>12</item>
+    </string-array>
 </resources>

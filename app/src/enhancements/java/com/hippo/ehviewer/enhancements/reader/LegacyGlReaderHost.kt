@@ -73,6 +73,18 @@ class LegacyGlReaderHost(
 
     override fun setDualPageConfig(dualPageEnabled: Boolean, coverOffset: Boolean) = Unit
 
+    override fun setPreloadAhead(pages: Int) = Unit
+
+    override fun getFailedPageCount(): Int = 0
+
+    override fun retryAllFailedPages(): Int = 0
+
+    override fun toggleSmoothAutoScroll(): Boolean = false
+
+    override fun isSmoothAutoScrollActive(): Boolean = false
+
+    override fun stopSmoothAutoScroll() = Unit
+
     override fun onGenericMotion(event: MotionEvent): Boolean = onGenericMotionHandler(event)
 
     override fun isModernEngine(): Boolean = false

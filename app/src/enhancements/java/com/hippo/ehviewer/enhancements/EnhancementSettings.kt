@@ -14,6 +14,11 @@ object EnhancementSettings {
     const val DUAL_PAGE_AUTO_LANDSCAPE = 1
     const val DUAL_PAGE_ALWAYS = 2
 
+    const val TAP_ZONE_STANDARD = 0
+    const val TAP_ZONE_SWIPE_ONLY = 1
+    const val TAP_ZONE_ONE_HANDED = 2
+    const val TAP_ZONE_REVERSED = 3
+
     private const val KEY_MODERN_READER = "enh_modern_webtoon_reader"
     private const val KEY_MAX_CONCURRENT_GIFS = "enh_max_concurrent_gifs"
     private const val KEY_DUAL_PAGE_MODE = "enh_dual_page_mode"
@@ -22,6 +27,9 @@ object EnhancementSettings {
     const val KEY_PREVIEW_COLUMNS = "enh_preview_columns"
     const val KEY_PREVIEW_SHARPEN = "enh_preview_sharpen"
     const val KEY_PREVIEW_LARGE_MODE = "enh_preview_large_mode"
+    const val KEY_TAP_ZONE_MODE = "enh_tap_zone_mode"
+    const val KEY_WEBTOON_AUTOSCROLL_SPEED = "enh_webtoon_autoscroll_speed"
+    const val KEY_READER_PRELOAD_AHEAD = "enh_reader_preload_ahead"
 
     private const val DEFAULT_MODERN_READER = true
     private const val DEFAULT_MAX_CONCURRENT_GIFS = 4
@@ -35,6 +43,11 @@ object EnhancementSettings {
     private const val MAX_PREVIEW_COLUMNS = 5
     private const val DEFAULT_PREVIEW_SHARPEN = true
     private const val DEFAULT_PREVIEW_LARGE_MODE = false
+    private const val DEFAULT_TAP_ZONE_MODE = TAP_ZONE_STANDARD
+    const val DEFAULT_WEBTOON_AUTOSCROLL_SPEED_INDEX = 2 // 1.0x
+    const val MIN_READER_PRELOAD_AHEAD = 1
+    const val MAX_READER_PRELOAD_AHEAD = 12
+    const val DEFAULT_READER_PRELOAD_AHEAD = 5
 
     private fun prefs(context: Context): SharedPreferences =
         PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
@@ -154,5 +167,67 @@ object EnhancementSettings {
     @JvmStatic
     fun setPreviewLargeModePreferred(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_PREVIEW_LARGE_MODE, enabled).apply()
+    }
+
+    /**
+     * Stored as String so PreferenceScreen ListPreference and in-reader Spinner stay in sync.
+     */
+    @JvmStatic
+    fun getTapZoneMode(context: Context): Int {
+        val raw = try {
+            prefs(context).getString(KEY_TAP_ZONE_MODE, DEFAULT_TAP_ZONE_MODE.toString())
+        } catch (_: ClassCastException) {
+            prefs(context).getInt(KEY_TAP_ZONE_MODE, DEFAULT_TAP_ZONE_MODE).toString()
+        }
+        return (raw?.toIntOrNull() ?: DEFAULT_TAP_ZONE_MODE)
+            .coerceIn(TAP_ZONE_STANDARD, TAP_ZONE_REVERSED)
+    }
+
+    @JvmStatic
+    fun setTapZoneMode(context: Context, mode: Int) {
+        val sanitized = mode.coerceIn(TAP_ZONE_STANDARD, TAP_ZONE_REVERSED)
+        prefs(context).edit().putString(KEY_TAP_ZONE_MODE, sanitized.toString()).apply()
+    }
+
+    @JvmStatic
+    fun getWebtoonAutoScrollSpeedIndex(context: Context): Int =
+        prefs(context)
+            .getInt(KEY_WEBTOON_AUTOSCROLL_SPEED, DEFAULT_WEBTOON_AUTOSCROLL_SPEED_INDEX)
+            .coerceIn(0, 7)
+
+    @JvmStatic
+    fun setWebtoonAutoScrollSpeedIndex(context: Context, index: Int) {
+        prefs(context).edit().putInt(KEY_WEBTOON_AUTOSCROLL_SPEED, index.coerceIn(0, 7)).apply()
+    }
+
+    /**
+     * Number of pages to preload ahead in the reader (1..12, default 5).
+     * Stored as String so PreferenceScreen ListPreference and in-reader SeekBar stay synced.
+     */
+    @JvmStatic
+    fun getReaderPreloadAhead(context: Context): Int {
+        val raw = try {
+            prefs(context).getString(KEY_READER_PRELOAD_AHEAD, null)
+        } catch (_: ClassCastException) {
+            prefs(context).getInt(KEY_READER_PRELOAD_AHEAD, DEFAULT_READER_PRELOAD_AHEAD).toString()
+        }
+        val fallback = try {
+            com.hippo.ehviewer.Settings.getPreloadImage()
+        } catch (_: Throwable) {
+            DEFAULT_READER_PRELOAD_AHEAD
+        }
+        val parsed = raw?.toIntOrNull() ?: fallback
+        return parsed.coerceIn(MIN_READER_PRELOAD_AHEAD, MAX_READER_PRELOAD_AHEAD)
+    }
+
+    @JvmStatic
+    fun setReaderPreloadAhead(context: Context, pages: Int) {
+        val sanitized = pages.coerceIn(MIN_READER_PRELOAD_AHEAD, MAX_READER_PRELOAD_AHEAD)
+        prefs(context).edit().putString(KEY_READER_PRELOAD_AHEAD, sanitized.toString()).apply()
+        try {
+            com.hippo.ehviewer.Settings.putPreloadImage(sanitized)
+        } catch (_: Throwable) {
+            // Safe in pure unit tests where Settings singleton may not be initialized
+        }
     }
 }

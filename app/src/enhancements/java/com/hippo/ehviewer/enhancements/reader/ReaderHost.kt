@@ -41,6 +41,18 @@ interface ReaderHost {
 
     fun setDualPageConfig(dualPageEnabled: Boolean, coverOffset: Boolean)
 
+    fun setPreloadAhead(pages: Int)
+
+    fun getFailedPageCount(): Int
+
+    fun retryAllFailedPages(): Int
+
+    fun toggleSmoothAutoScroll(): Boolean
+
+    fun isSmoothAutoScrollActive(): Boolean
+
+    fun stopSmoothAutoScroll()
+
     fun onGenericMotion(event: MotionEvent): Boolean
 
     fun isModernEngine(): Boolean

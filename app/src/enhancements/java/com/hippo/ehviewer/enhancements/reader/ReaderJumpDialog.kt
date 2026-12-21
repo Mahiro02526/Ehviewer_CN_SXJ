@@ -22,12 +22,15 @@ import com.hippo.ehviewer.enhancements.preview.PreviewJumpMath
 object ReaderJumpDialog {
 
     @JvmStatic
+    @JvmOverloads
     fun show(
         context: Context,
         totalPages: Int,
         currentPageZeroBased: Int,
         onJumpToPageZeroBased: (Int) -> Unit,
-        onDismiss: (() -> Unit)? = null
+        onDismiss: (() -> Unit)? = null,
+        bookmarksCount: Int = 0,
+        onOpenBookmarks: (() -> Unit)? = null
     ) {
         if (totalPages <= 0) return
 
@@ -53,12 +56,19 @@ object ReaderJumpDialog {
         var suppressTextWatcher = false
         var suppressSeekListener = false
 
-        val dialog = AlertDialog.Builder(context)
+        val builder = AlertDialog.Builder(context)
             .setTitle(R.string.enh_reader_jump_title)
             .setView(view)
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
-            .create()
+
+        if (onOpenBookmarks != null && bookmarksCount > 0) {
+            builder.setNeutralButton(context.getString(R.string.enh_bookmarks_button, bookmarksCount)) { _, _ ->
+                onOpenBookmarks.invoke()
+            }
+        }
+
+        val dialog = builder.create()
 
         fun submitJump(): Boolean {
             val parsed = PreviewJumpMath.parseImageNumber(inputEdit.text?.toString(), totalPages)

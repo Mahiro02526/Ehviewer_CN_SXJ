@@ -80,16 +80,58 @@
         android:fitsSystemWindows="true"
         android:orientation="vertical">
 
-        <ImageView
-            android:id="@+id/auto_transfer"
-            android:layout_width="45dp"
-            android:layout_height="45dp"
+        <!-- [ENHANCEMENT] Reader quick-action row: batch retry failed pill (start), bookmark + auto-scroll (end) -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
             android:layout_marginEnd="16dp"
-            android:layout_marginBottom="12dp"
-            android:importantForAccessibility="no"
-            android:visibility="invisible"
-            android:layout_gravity="end"
-            android:src="@drawable/ic_start_play_24" />
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:id="@+id/enh_retry_failed_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_gravity="start|center_vertical"
+                android:background="@drawable/enh_bg_retry_pill"
+                android:elevation="4dp"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end|center_vertical"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/enh_bookmark_button"
+                    android:layout_width="45dp"
+                    android:layout_height="45dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/enh_bg_floating_pill"
+                    android:contentDescription="@string/enh_bookmark_toggle"
+                    android:padding="10dp"
+                    android:src="@drawable/enh_ic_bookmark_border_24"
+                    android:visibility="invisible" />
+
+                <ImageView
+                    android:id="@+id/auto_transfer"
+                    android:layout_width="45dp"
+                    android:layout_height="45dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_start_play_24"
+                    android:visibility="invisible" />
+
+            </LinearLayout>
+
+        </FrameLayout>
 
         <com.hippo.ehviewer.widget.SeekBarPanel
             android:id="@+id/seek_bar_panel"

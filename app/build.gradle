@@ -30,8 +30,8 @@ android {
         // [ENHANCEMENT] Target Android 10+ (API 29+) and Android 15 (API 35) for latest privacy & OS compliance
         minSdkVersion 29
         targetSdkVersion 35
-        versionCode 114
-        versionName "2.0.2.11-kf.4"
+        versionCode 115
+        versionName "2.0.2.11-kf.5"
         vectorDrawables.useSupportLibrary = true
         resourceConfigurations += ['zh', 'zh-rCN', 'zh-rHK', 'zh-rTW', 'es', 'ja', 'ko', 'fr', 'de', 'th']
         testOptions.unitTests.includeAndroidResources = true

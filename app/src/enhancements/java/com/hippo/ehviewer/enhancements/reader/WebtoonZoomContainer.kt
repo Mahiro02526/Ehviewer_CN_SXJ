@@ -33,6 +33,8 @@ class WebtoonZoomContainer @JvmOverloads constructor(
         fun onTapSliderArea()
         fun onTapLeftArea()
         fun onTapRightArea()
+        fun onTapNextPage()
+        fun onTapPrevPage()
         fun onLongPressAt(x: Float, y: Float)
     }
 
@@ -45,6 +47,7 @@ class WebtoonZoomContainer @JvmOverloads constructor(
 
     var gestureListener: GestureListener? = null
     var targetRecyclerView: RecyclerView? = null
+    var onUserTouchActiveListener: ((Boolean) -> Unit)? = null
 
     private var currentScale = MIN_SCALE
     private var translateX = 0f
@@ -108,11 +111,15 @@ class WebtoonZoomContainer @JvmOverloads constructor(
                 val nx = e.x / w
                 val ny = e.y / h
 
-                when {
-                    nx < 1f / 3f -> listener.onTapLeftArea()
-                    nx > 2f / 3f -> listener.onTapRightArea()
-                    ny < 0.5f -> listener.onTapMenuArea()
-                    else -> listener.onTapSliderArea()
+                val mode = com.hippo.ehviewer.enhancements.EnhancementSettings.getTapZoneMode(context)
+                when (ReaderTapZoneResolver.resolve(mode, nx, ny)) {
+                    ReaderTapZoneResolver.Action.LEFT -> listener.onTapLeftArea()
+                    ReaderTapZoneResolver.Action.RIGHT -> listener.onTapRightArea()
+                    ReaderTapZoneResolver.Action.NEXT -> listener.onTapNextPage()
+                    ReaderTapZoneResolver.Action.PREV -> listener.onTapPrevPage()
+                    ReaderTapZoneResolver.Action.MENU -> listener.onTapMenuArea()
+                    ReaderTapZoneResolver.Action.SLIDER -> listener.onTapSliderArea()
+                    ReaderTapZoneResolver.Action.NONE -> return false
                 }
                 return true
             }
@@ -196,6 +203,7 @@ class WebtoonZoomContainer @JvmOverloads constructor(
 
         when (actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                onUserTouchActiveListener?.invoke(true)
                 val hitButton = isTouchingClickableButton(ev.x, ev.y)
                 touchGuard.onDown(
                     x = ev.x,
@@ -215,10 +223,12 @@ class WebtoonZoomContainer @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP -> {
                 touchGuard.onUp()
+                onUserTouchActiveListener?.invoke(false)
             }
             MotionEvent.ACTION_CANCEL -> {
                 touchGuard.onCancel()
                 cancelGestureDetector(ev)
+                onUserTouchActiveListener?.invoke(false)
             }
         }
 

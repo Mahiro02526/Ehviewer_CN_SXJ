@@ -44,16 +44,31 @@ class WebtoonModernReaderHost(
         fun onLongPressPage(index: Int)
         fun onAutoTransferDone()
         fun onRequestEngineSwitch(@GalleryView.LayoutMode newLayoutMode: Int)
+        fun onFailedPagesCountChanged(failedCount: Int)
+        fun onSmoothAutoScrollStateChanged(active: Boolean)
     }
 
     private val rootView: View
     private val zoomContainer: WebtoonZoomContainer
     private val recyclerView: RecyclerView
     private val statusText: TextView
+    private val autoScrollPill: View
+    private val autoScrollPlayPauseBtn: TextView
+    private val autoScrollSlowerBtn: TextView
+    private val autoScrollSpeedLabel: TextView
+    private val autoScrollFasterBtn: TextView
+    private val autoScrollStopBtn: TextView
+    private val autoScrollController: WebtoonAutoScrollController
     private val layoutManager: LinearLayoutManager
     private val adapter: WebtoonPageAdapter
     private val animationScheduler: ViewportAnimationScheduler<Int>
-    private val prefetchPlanner = DirectionalPrefetchPlanner()
+    private val prefetchPlanner = DirectionalPrefetchPlanner(
+        prefetchAhead = EnhancementSettings.getReaderPreloadAhead(context),
+        prefetchBehind = 1,
+        maxConcurrentRequests = (EnhancementSettings.getReaderPreloadAhead(context) / 2 + 1).coerceIn(3, 6),
+        retainRadiusNormal = (EnhancementSettings.getReaderPreloadAhead(context) + 2).coerceAtLeast(5),
+        retainRadiusLowMemory = 1
+    )
     private val mainLooperGLRoot: MainLooperGLRoot
 
     private val inFlightPages = HashSet<Int>()
@@ -62,6 +77,7 @@ class WebtoonModernReaderHost(
     private var hasAppliedInitialScroll: Boolean = false
     private var scrollDirection: Int = 1
     private var destroyed: Boolean = false
+    private var lastReportedFailedCount: Int = 0
 
     init {
         Image.acquireHardwareAnimatedDecoding()
@@ -86,6 +102,40 @@ class WebtoonModernReaderHost(
         zoomContainer = rootView.findViewById(R.id.enh_webtoon_zoom_container)
         recyclerView = rootView.findViewById(R.id.enh_webtoon_recycler)
         statusText = rootView.findViewById(R.id.enh_webtoon_status_text)
+        autoScrollPill = rootView.findViewById(R.id.enh_autoscroll_pill)
+        autoScrollPlayPauseBtn = rootView.findViewById(R.id.enh_autoscroll_play_pause)
+        autoScrollSlowerBtn = rootView.findViewById(R.id.enh_autoscroll_slower)
+        autoScrollSpeedLabel = rootView.findViewById(R.id.enh_autoscroll_speed_label)
+        autoScrollFasterBtn = rootView.findViewById(R.id.enh_autoscroll_faster)
+        autoScrollStopBtn = rootView.findViewById(R.id.enh_autoscroll_stop)
+
+        autoScrollController = WebtoonAutoScrollController(
+            context = context,
+            recyclerView = recyclerView,
+            isZoomedProvider = { zoomContainer.isZoomed() },
+            onStateChanged = { active, playing, speedLabel ->
+                autoScrollPill.visibility = if (active) View.VISIBLE else View.GONE
+                autoScrollPill.alpha = if (playing) 0.78f else 1.0f
+                autoScrollPlayPauseBtn.text = if (playing) "⏸" else "▶"
+                autoScrollPlayPauseBtn.contentDescription = context.getString(
+                    if (playing) R.string.enh_autoscroll_pause else R.string.enh_autoscroll_play
+                )
+                autoScrollSpeedLabel.text = speedLabel
+                callbacks.onSmoothAutoScrollStateChanged(active)
+            },
+            onReachedEnd = {
+                android.widget.Toast.makeText(
+                    context,
+                    R.string.enh_autoscroll_reached_end,
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                callbacks.onAutoTransferDone()
+            }
+        )
+        autoScrollPlayPauseBtn.setOnClickListener { autoScrollController.togglePauseResume() }
+        autoScrollSlowerBtn.setOnClickListener { autoScrollController.adjustSpeed(-1) }
+        autoScrollFasterBtn.setOnClickListener { autoScrollController.adjustSpeed(+1) }
+        autoScrollStopBtn.setOnClickListener { autoScrollController.stop() }
 
         layoutManager = LinearLayoutManager(context, RecyclerView.VERTICAL, false).apply {
             isItemPrefetchEnabled = true
@@ -104,11 +154,16 @@ class WebtoonModernReaderHost(
         recyclerView.adapter = adapter
 
         zoomContainer.targetRecyclerView = recyclerView
+        zoomContainer.onUserTouchActiveListener = { touching ->
+            autoScrollController.onUserTouchActive(touching)
+        }
         zoomContainer.gestureListener = object : WebtoonZoomContainer.GestureListener {
             override fun onTapMenuArea() = callbacks.onTapMenuArea()
             override fun onTapSliderArea() = callbacks.onTapSliderArea()
             override fun onTapLeftArea() = pageLeft()
             override fun onTapRightArea() = pageRight()
+            override fun onTapNextPage() = pageRight()
+            override fun onTapPrevPage() = pageLeft()
             override fun onLongPressAt(x: Float, y: Float) {
                 val idx = findPageIndexAt(x, y)
                 if (idx in 0 until totalPages) {
@@ -138,6 +193,7 @@ class WebtoonModernReaderHost(
             }
 
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                autoScrollController.onRecyclerScrollStateChanged(newState)
                 if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
                     zoomContainer.onRecyclerScrolled()
                 } else if (newState == RecyclerView.SCROLL_STATE_IDLE) {
@@ -179,12 +235,14 @@ class WebtoonModernReaderHost(
     override fun onResume() {
         if (!destroyed) {
             animationScheduler.onHostResume()
+            autoScrollController.onHostResume()
             refreshViewportAnimations()
         }
     }
 
     override fun onPause() {
         animationScheduler.onHostPause()
+        autoScrollController.onHostPause()
     }
 
     override fun onTrimMemory(level: Int) {
@@ -197,6 +255,7 @@ class WebtoonModernReaderHost(
     override fun onDestroy() {
         if (destroyed) return
         destroyed = true
+        autoScrollController.destroy()
         Image.releaseHardwareAnimatedDecoding()
         animationScheduler.clear()
         for (idx in inFlightPages.toList()) {
@@ -275,6 +334,33 @@ class WebtoonModernReaderHost(
 
     override fun setDualPageConfig(dualPageEnabled: Boolean, coverOffset: Boolean) = Unit
 
+    override fun setPreloadAhead(pages: Int) {
+        prefetchPlanner.updatePreloadAhead(pages)
+        runPrefetchAndEviction(lowMemory = false)
+    }
+
+    override fun getFailedPageCount(): Int = adapter.failedPageIndices().size
+
+    override fun retryAllFailedPages(): Int {
+        if (destroyed || totalPages <= 0) return 0
+        val failed = adapter.failedPageIndices().sorted()
+        if (failed.isEmpty()) return 0
+        for (idx in failed) {
+            retryPage(idx)
+        }
+        notifyFailedCountIfChanged()
+        return failed.size
+    }
+
+    override fun toggleSmoothAutoScroll(): Boolean =
+        if (destroyed) false else autoScrollController.toggleStartStop()
+
+    override fun isSmoothAutoScrollActive(): Boolean = autoScrollController.isActive()
+
+    override fun stopSmoothAutoScroll() {
+        autoScrollController.stop()
+    }
+
     override fun onGenericMotion(event: MotionEvent): Boolean {
         if (destroyed) return false
         if (event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) &&
@@ -329,6 +415,7 @@ class WebtoonModernReaderHost(
             return
         }
         adapter.setPageReady(index, image)
+        notifyFailedCountIfChanged()
         recyclerView.post {
             refreshViewportAnimations()
             runPrefetchAndEviction(lowMemory = false)
@@ -340,6 +427,7 @@ class WebtoonModernReaderHost(
         inFlightPages.remove(index)
         val message = error?.takeIf { it.isNotBlank() } ?: context.getString(R.string.error_unknown)
         adapter.setPageError(index, message)
+        notifyFailedCountIfChanged()
         runPrefetchAndEviction(lowMemory = false)
     }
 
@@ -402,6 +490,15 @@ class WebtoonModernReaderHost(
         adapter.setPageWait(index)
         provider.removeCache(index)
         provider.forceRequest(index)
+        notifyFailedCountIfChanged()
+    }
+
+    private fun notifyFailedCountIfChanged() {
+        val count = adapter.failedPageIndices().size
+        if (count != lastReportedFailedCount) {
+            lastReportedFailedCount = count
+            callbacks.onFailedPagesCountChanged(count)
+        }
     }
 
     private fun runPrefetchAndEviction(lowMemory: Boolean) {

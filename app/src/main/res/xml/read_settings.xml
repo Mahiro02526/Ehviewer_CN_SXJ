@@ -53,6 +53,25 @@
         app:entries="@array/reading_direction_entries"
         app:entryValues="@array/reading_direction_entry_values" />
 
+    <!-- [ENHANCEMENT] Customizable Tap Zones & Reader Preload Buffer -->
+    <com.hippo.preference.ListPreference
+        android:defaultValue="0"
+        android:key="enh_tap_zone_mode"
+        android:summary="%s"
+        android:title="@string/enh_reader_tap_zone_title"
+        app:allowDividerAbove="true"
+        app:entries="@array/enh_tap_zone_entries"
+        app:entryValues="@array/enh_tap_zone_values" />
+
+    <com.hippo.preference.ListPreference
+        android:defaultValue="5"
+        android:key="enh_reader_preload_ahead"
+        android:summary="%s"
+        android:title="@string/enh_reader_preload_ahead_title"
+        app:allowDividerAbove="true"
+        app:entries="@array/enh_preload_ahead_entries"
+        app:entryValues="@array/enh_preload_ahead_values" />
+
     <com.hippo.preference.ListPreference
         android:defaultValue="3"
         android:key="page_scaling"

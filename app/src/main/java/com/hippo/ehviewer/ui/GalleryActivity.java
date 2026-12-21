@@ -72,10 +72,12 @@ import com.hippo.content.FileProvider;
 import com.hippo.ehviewer.AppConfig;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
-// [ENHANCEMENT] Pluggable Modern Reader seam (Vertical + Paged LTR/RTL/Dual-Page + HUD Jump)
+// [ENHANCEMENT] Pluggable Modern Reader seam (Vertical + Paged LTR/RTL/Dual-Page + HUD Jump + Bookmarks/Per-Gallery Prefs)
 import com.hippo.ehviewer.enhancements.EnhancementSettings;
+import com.hippo.ehviewer.enhancements.reader.GalleryReaderPreferencesStore;
 import com.hippo.ehviewer.enhancements.reader.LegacyGlReaderHost;
 import com.hippo.ehviewer.enhancements.reader.PagedModernReaderHost;
+import com.hippo.ehviewer.enhancements.reader.ReaderBookmarksDialog;
 import com.hippo.ehviewer.enhancements.reader.ReaderHost;
 import com.hippo.ehviewer.enhancements.reader.ReaderJumpDialog;
 import com.hippo.ehviewer.enhancements.reader.WebtoonModernReaderHost;
@@ -183,6 +185,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     @Nullable
     private ImageView mAutoTransferPanel;
     @Nullable
+    private ImageView mBookmarkButton;
+    @Nullable
+    private TextView mRetryFailedPill;
+    @Nullable
     private TextView mLeftText;
     @Nullable
     private TextView mRightText;
@@ -197,6 +203,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
     private ObjectAnimator mSeekBarPanelAnimator;
     private ObjectAnimator mAutoTransferAnimator;
+    private ObjectAnimator mBookmarkAnimator;
 
     private int mLayoutMode;
     private int mSize;
@@ -219,6 +226,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             if (null != mAutoTransferPanel) {
                 mAutoTransferPanel.requestLayout();
             }
+            if (null != mBookmarkButton) {
+                mBookmarkButton.requestLayout();
+            }
         }
     };
 
@@ -227,6 +237,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         public void onAnimationEnd(Animator animation) {
             mSeekBarPanelAnimator = null;
             mAutoTransferAnimator = null;
+            mBookmarkAnimator = null;
         }
     };
 
@@ -241,6 +252,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             if (mAutoTransferPanel != null) {
                 mAutoTransferPanel.setVisibility(View.INVISIBLE);
             }
+            mBookmarkAnimator = null;
+            if (mBookmarkButton != null) {
+                mBookmarkButton.setVisibility(View.INVISIBLE);
+            }
         }
     };
 
@@ -250,6 +265,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             if (mSeekBarPanel != null) {
                 hideSlider(mSeekBarPanel, mSeekBarPanelAnimator);
                 hideSlider(mAutoTransferPanel, mAutoTransferAnimator);
+                if (mBookmarkButton != null && getCurrentGid() > 0L) {
+                    hideSlider(mBookmarkButton, mBookmarkAnimator);
+                }
             }
         }
     };
@@ -392,8 +410,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             startPage = mCurrentIndex;
         }
 
-        // [ENHANCEMENT] Route all reading modes to Modern Multi-GIF Reader when enabled (Legacy GL as fallback)
-        int readingDirection = Settings.getReadingDirection();
+        // [ENHANCEMENT] Route all reading modes to Modern Multi-GIF Reader when enabled, honoring per-gallery direction override
+        int readingDirection = GalleryReaderPreferencesStore.getEffectiveReadingDirection(
+                this, getCurrentGid(), Settings.getReadingDirection());
         boolean useModernEngine = EnhancementSettings.isModernReaderEnabled(this);
 
         if (!useModernEngine && !isEglAvailable()) {
@@ -452,6 +471,22 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                 @Override
                 public void onRequestEngineSwitch(int newLayoutMode) {
                     recreate();
+                }
+
+                @Override
+                public void onFailedPagesCountChanged(int failedCount) {
+                    SimpleHandler.getInstance().post(() -> updateRetryFailedPill(failedCount));
+                }
+
+                @Override
+                public void onSmoothAutoScrollStateChanged(boolean active) {
+                    SimpleHandler.getInstance().post(() -> {
+                        autoTransferring = active;
+                        if (mAutoTransferPanel != null) {
+                            mAutoTransferPanel.setImageResource(
+                                    active ? R.drawable.ic_pause_circle : R.drawable.ic_start_play_24);
+                        }
+                    });
                 }
             };
             if (readingDirection == GalleryView.LAYOUT_TOP_TO_BOTTOM) {
@@ -524,11 +559,28 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
         mSeekBarPanel = ViewUtils.$$(this, R.id.seek_bar_panel);
         mAutoTransferPanel = (ImageView) ViewUtils.$$(this, R.id.auto_transfer);
+        mBookmarkButton = findViewById(R.id.enh_bookmark_button);
+        mRetryFailedPill = findViewById(R.id.enh_retry_failed_pill);
         mLeftText = (TextView) ViewUtils.$$(mSeekBarPanel, R.id.left);
         mRightText = (TextView) ViewUtils.$$(mSeekBarPanel, R.id.right);
         mSeekBar = (ReversibleSeekBar) ViewUtils.$$(mSeekBarPanel, R.id.seek_bar);
         mSeekBar.setOnSeekBarChangeListener(this);
         mAutoTransferPanel.setOnClickListener(this::autoRead);
+        // [ENHANCEMENT] Page bookmark toggle (tap) / bookmark list (long-press) & batch retry pill
+        if (mBookmarkButton != null) {
+            if (getCurrentGid() <= 0L) {
+                mBookmarkButton.setVisibility(View.GONE);
+            } else {
+                mBookmarkButton.setOnClickListener(v -> toggleCurrentPageBookmark());
+                mBookmarkButton.setOnLongClickListener(v -> {
+                    openBookmarksDialog();
+                    return true;
+                });
+            }
+        }
+        if (mRetryFailedPill != null) {
+            mRetryFailedPill.setOnClickListener(v -> retryAllFailedPagesWithFeedback());
+        }
         // [ENHANCEMENT] Tap progress badge or SeekBar endpoints to jump directly by page number
         mProgress.setOnClickListener(v -> openReaderJumpDialog());
         mLeftText.setOnClickListener(v -> openReaderJumpDialog());
@@ -541,6 +593,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }
         updateSlider();
         updateProgress();
+        updateBookmarkIcon();
+        updateRetryFailedPill(mReaderHost != null ? mReaderHost.getFailedPageCount() : 0);
 
         // Update keep screen on
         if (Settings.getKeepScreenOn()) {
@@ -644,6 +698,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mBattery = null;
         mSeekBarPanel = null;
         mAutoTransferPanel = null;
+        mBookmarkButton = null;
+        mRetryFailedPill = null;
         mLeftText = null;
         mRightText = null;
         mSeekBar = null;
@@ -713,12 +769,114 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }
     }
 
+    // [ENHANCEMENT] Current gallery ID helper for per-gallery preferences and page bookmarks
+    private long getCurrentGid() {
+        return mGalleryInfo != null ? mGalleryInfo.gid : -1L;
+    }
+
+    private void updateBookmarkIcon() {
+        if (mBookmarkButton == null) {
+            return;
+        }
+        long gid = getCurrentGid();
+        if (gid <= 0L) {
+            mBookmarkButton.setVisibility(View.GONE);
+            return;
+        }
+        boolean bookmarked = GalleryReaderPreferencesStore.isBookmarked(this, gid, mCurrentIndex);
+        mBookmarkButton.setImageResource(
+                bookmarked ? R.drawable.enh_ic_bookmark_filled_24 : R.drawable.enh_ic_bookmark_border_24);
+    }
+
+    private void togglePageBookmark(int pageIndex) {
+        long gid = getCurrentGid();
+        if (gid <= 0L || pageIndex < 0) {
+            return;
+        }
+        boolean added = GalleryReaderPreferencesStore.toggleBookmark(this, gid, pageIndex);
+        updateBookmarkIcon();
+        Toast.makeText(
+                this,
+                getString(added ? R.string.enh_bookmark_added_toast : R.string.enh_bookmark_removed_toast, pageIndex + 1),
+                Toast.LENGTH_SHORT
+        ).show();
+    }
+
+    private void toggleCurrentPageBookmark() {
+        togglePageBookmark(mCurrentIndex);
+        if (mSeekBarPanel != null && mSeekBarPanel.getVisibility() == View.VISIBLE) {
+            SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable);
+            SimpleHandler.getInstance().postDelayed(mHideSliderRunnable, HIDE_SLIDER_DELAY);
+        }
+    }
+
+    private void openBookmarksDialog() {
+        long gid = getCurrentGid();
+        if (gid <= 0L || mReaderHost == null) {
+            return;
+        }
+        SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable);
+        ReaderBookmarksDialog.show(
+                this,
+                gid,
+                mCurrentIndex,
+                mSize,
+                targetIndex -> {
+                    if (mReaderHost != null) {
+                        mReaderHost.setCurrentPage(targetIndex);
+                    }
+                    return kotlin.Unit.INSTANCE;
+                },
+                () -> {
+                    updateBookmarkIcon();
+                    return kotlin.Unit.INSTANCE;
+                },
+                () -> {
+                    if (mSeekBarPanel != null && mSeekBarPanel.getVisibility() == View.VISIBLE) {
+                        SimpleHandler.getInstance().postDelayed(mHideSliderRunnable, HIDE_SLIDER_DELAY);
+                    }
+                    return kotlin.Unit.INSTANCE;
+                }
+        );
+    }
+
+    private void updateRetryFailedPill(int failedCount) {
+        if (mRetryFailedPill == null || isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (failedCount > 0) {
+            mRetryFailedPill.setText(getString(R.string.enh_reader_retry_failed_pill, failedCount));
+            mRetryFailedPill.setVisibility(View.VISIBLE);
+        } else {
+            mRetryFailedPill.setVisibility(View.GONE);
+        }
+    }
+
+    private void retryAllFailedPagesWithFeedback() {
+        if (mReaderHost == null) {
+            return;
+        }
+        int count = mReaderHost.retryAllFailedPages();
+        if (count > 0) {
+            Toast.makeText(
+                    this,
+                    getString(R.string.enh_reader_retrying_failed_toast, count),
+                    Toast.LENGTH_SHORT
+            ).show();
+        } else {
+            Toast.makeText(this, R.string.enh_reader_no_failed_toast, Toast.LENGTH_SHORT).show();
+        }
+        updateRetryFailedPill(mReaderHost.getFailedPageCount());
+    }
+
     // [ENHANCEMENT] Direct numeric page-jump dialog from Reader HUD
     private void openReaderJumpDialog() {
         if (mSize <= 0 || mReaderHost == null) {
             return;
         }
         SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable);
+        long gid = getCurrentGid();
+        int bookmarksCount = gid > 0L ? GalleryReaderPreferencesStore.getBookmarks(this, gid).size() : 0;
         ReaderJumpDialog.show(
                 this,
                 mSize,
@@ -734,7 +892,12 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                         SimpleHandler.getInstance().postDelayed(mHideSliderRunnable, HIDE_SLIDER_DELAY);
                     }
                     return kotlin.Unit.INSTANCE;
-                }
+                },
+                bookmarksCount,
+                gid > 0L ? () -> {
+                    openBookmarksDialog();
+                    return kotlin.Unit.INSTANCE;
+                } : null
         );
     }
 
@@ -845,6 +1008,21 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 //    }
 
     private void autoRead(View view) {
+        // [ENHANCEMENT] Use silky vsync Smooth Auto-Scroll in Vertical/Webtoon Modern Reader
+        if (mReaderHost != null && mReaderHost.isModernEngine() && mReaderHost.isVerticalEngine()) {
+            boolean active = mReaderHost.toggleSmoothAutoScroll();
+            autoTransferring = active;
+            if (mAutoTransferPanel != null) {
+                mAutoTransferPanel.setImageResource(
+                        active ? R.drawable.ic_pause_circle : R.drawable.ic_start_play_24);
+            }
+            if (active && mSeekBarPanel != null && mSeekBarPanel.getVisibility() == View.VISIBLE) {
+                SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable);
+                SimpleHandler.getInstance().postDelayed(mHideSliderRunnable, 600);
+            }
+            return;
+        }
+
         autoTransferring = !autoTransferring;
         if (mAutoTransferPanel == null) {
             return;
@@ -1028,6 +1206,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
     @Override
     public void onAutoTransferDone() {
+        if (mReaderHost != null && mReaderHost.isSmoothAutoScrollActive()) {
+            mReaderHost.stopSmoothAutoScroll();
+            autoTransferring = false;
+            return;
+        }
         if (autoTransferring) {
             autoRead(mAutoTransferPanel);
         }
@@ -1057,10 +1240,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
 
     private void showSlider(View sliderPanel, ObjectAnimator animator) {
-        if (null != mSeekBarPanelAnimator) {
+        if (null != animator) {
             animator.cancel();
         }
-        if (sliderPanel == mAutoTransferPanel) {
+        if (sliderPanel == mAutoTransferPanel || sliderPanel == mBookmarkButton) {
             sliderPanel.setTranslationX(sliderPanel.getWidth());
             animator = ObjectAnimator.ofFloat(sliderPanel, "translationX", 0.0f);
         } else {
@@ -1088,7 +1271,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (null != animator) {
             animator.cancel();
         }
-        if (sliderPanel == mAutoTransferPanel) {
+        if (sliderPanel == mAutoTransferPanel || sliderPanel == mBookmarkButton) {
             animator = ObjectAnimator.ofFloat(sliderPanel, "translationX", sliderPanel.getWidth());
         } else {
             animator = ObjectAnimator.ofFloat(sliderPanel, "translationY", sliderPanel.getHeight());
@@ -1469,31 +1652,59 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         AlertDialog.Builder builder = new AlertDialog.Builder(GalleryActivity.this);
         builder.setTitle(resources.getString(R.string.page_menu_title, page + 1));
 
+        final boolean hasBookmarkOption = getCurrentGid() > 0L;
+        final String bookmarkLabel = hasBookmarkOption
+                ? getString(GalleryReaderPreferencesStore.isBookmarked(this, getCurrentGid(), page)
+                        ? R.string.enh_bookmark_remove : R.string.enh_bookmark_add)
+                : null;
+
         final CharSequence[] items;
         if (mGalleryProvider instanceof EhGalleryProvider && Settings.isLogin()) {
-            items = new CharSequence[]{
-                    getString(R.string.page_menu_refresh),
-                    getString(R.string.page_menu_share),
-                    getString(R.string.page_menu_save),
-                    getString(R.string.page_menu_save_to),
-                    getString(R.string.page_menu_save_origin),
-                    getString(R.string.page_menu_save_origin_to)
-            };
+            items = hasBookmarkOption
+                    ? new CharSequence[]{
+                            getString(R.string.page_menu_refresh),
+                            getString(R.string.page_menu_share),
+                            getString(R.string.page_menu_save),
+                            getString(R.string.page_menu_save_to),
+                            getString(R.string.page_menu_save_origin),
+                            getString(R.string.page_menu_save_origin_to),
+                            bookmarkLabel
+                    }
+                    : new CharSequence[]{
+                            getString(R.string.page_menu_refresh),
+                            getString(R.string.page_menu_share),
+                            getString(R.string.page_menu_save),
+                            getString(R.string.page_menu_save_to),
+                            getString(R.string.page_menu_save_origin),
+                            getString(R.string.page_menu_save_origin_to)
+                    };
         } else {
-            items = new CharSequence[]{
-                    getString(R.string.page_menu_refresh),
-                    getString(R.string.page_menu_share),
-                    getString(R.string.page_menu_save),
-                    getString(R.string.page_menu_save_to)
-            };
+            items = hasBookmarkOption
+                    ? new CharSequence[]{
+                            getString(R.string.page_menu_refresh),
+                            getString(R.string.page_menu_share),
+                            getString(R.string.page_menu_save),
+                            getString(R.string.page_menu_save_to),
+                            bookmarkLabel
+                    }
+                    : new CharSequence[]{
+                            getString(R.string.page_menu_refresh),
+                            getString(R.string.page_menu_share),
+                            getString(R.string.page_menu_save),
+                            getString(R.string.page_menu_save_to)
+                    };
         }
-        pageDialogListener(builder, items, page);
+        pageDialogListener(builder, items, page, hasBookmarkOption);
         builder.show();
     }
 
-    private void pageDialogListener(AlertDialog.Builder builder, CharSequence[] items, int page) {
+    private void pageDialogListener(AlertDialog.Builder builder, CharSequence[] items, int page, boolean hasBookmarkOption) {
         builder.setItems(items, (dialog, which) -> {
             if (mGalleryProvider == null) {
+                return;
+            }
+            if (hasBookmarkOption && which == items.length - 1) {
+                togglePageBookmark(page);
                 return;
             }
 
@@ -1528,13 +1739,18 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     private class GalleryMenuHelper implements DialogInterface.OnClickListener {
 
         private final View mView;
+        private final android.widget.Button mRetryFailedBtn;
         private final Spinner mScreenRotation;
         private final Spinner mReadingDirection;
+        private final SwitchCompat mPerGalleryDirection;
+        private final Spinner mTapZoneMode;
         private final SwitchCompat mModernWebtoonReader;
         private final Spinner mDualPageMode;
         private final SwitchCompat mDualPageCoverOffset;
         private final TextView mMaxGifsLabel;
         private final SeekBar mMaxGifsSeekBar;
+        private final TextView mPreloadAheadLabel;
+        private final SeekBar mPreloadAheadSeekBar;
         private final Spinner mScaleMode;
         private final Spinner mStartPosition;
         private final SeekBar mStartTransferTime;
@@ -1552,13 +1768,18 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         @SuppressLint("InflateParams")
         public GalleryMenuHelper(Context context) {
             mView = LayoutInflater.from(context).inflate(R.layout.dialog_gallery_menu, null);
+            mRetryFailedBtn = mView.findViewById(R.id.enh_retry_failed_menu_btn);
             mScreenRotation = mView.findViewById(R.id.screen_rotation);
             mReadingDirection = mView.findViewById(R.id.reading_direction);
+            mPerGalleryDirection = mView.findViewById(R.id.enh_per_gallery_direction);
+            mTapZoneMode = mView.findViewById(R.id.enh_tap_zone_mode);
             mModernWebtoonReader = mView.findViewById(R.id.enh_modern_webtoon_reader);
             mDualPageMode = mView.findViewById(R.id.enh_dual_page_mode);
             mDualPageCoverOffset = mView.findViewById(R.id.enh_dual_page_cover_offset);
             mMaxGifsLabel = mView.findViewById(R.id.enh_max_gifs_label);
             mMaxGifsSeekBar = mView.findViewById(R.id.enh_max_gifs_seekbar);
+            mPreloadAheadLabel = mView.findViewById(R.id.enh_preload_ahead_label);
+            mPreloadAheadSeekBar = mView.findViewById(R.id.enh_preload_ahead_seekbar);
             mScaleMode = mView.findViewById(R.id.page_scaling);
             mStartPosition = mView.findViewById(R.id.start_position);
             mStartTransferTime = mView.findViewById(R.id.start_transfer_time);
@@ -1573,8 +1794,37 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mCustomScreenLightness = mView.findViewById(R.id.custom_screen_lightness);
             mScreenLightness = mView.findViewById(R.id.screen_lightness);
 
+            int failedCount = mReaderHost != null ? mReaderHost.getFailedPageCount() : 0;
+            if (mRetryFailedBtn != null) {
+                if (failedCount > 0) {
+                    mRetryFailedBtn.setVisibility(View.VISIBLE);
+                    mRetryFailedBtn.setText(context.getString(R.string.enh_reader_retry_failed_button, failedCount));
+                    mRetryFailedBtn.setOnClickListener(v -> {
+                        retryAllFailedPagesWithFeedback();
+                        mRetryFailedBtn.setVisibility(View.GONE);
+                    });
+                } else {
+                    mRetryFailedBtn.setVisibility(View.GONE);
+                }
+            }
+
+            long gid = getCurrentGid();
             mScreenRotation.setSelection(Settings.getScreenRotation());
-            mReadingDirection.setSelection(Settings.getReadingDirection());
+            mReadingDirection.setSelection(
+                    GalleryReaderPreferencesStore.getEffectiveReadingDirection(
+                            context, gid, Settings.getReadingDirection()));
+            if (mPerGalleryDirection != null) {
+                if (gid > 0L) {
+                    mPerGalleryDirection.setVisibility(View.VISIBLE);
+                    mPerGalleryDirection.setChecked(
+                            GalleryReaderPreferencesStore.hasGalleryReadingDirectionOverride(context, gid));
+                } else {
+                    mPerGalleryDirection.setVisibility(View.GONE);
+                }
+            }
+            if (mTapZoneMode != null) {
+                mTapZoneMode.setSelection(EnhancementSettings.getTapZoneMode(context));
+            }
             if (mModernWebtoonReader != null) {
                 mModernWebtoonReader.setChecked(EnhancementSettings.isModernReaderEnabled(context));
             }
@@ -1592,6 +1842,21 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                     @Override
                     public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                         mMaxGifsLabel.setText(context.getString(R.string.enh_reader_max_concurrent_gifs, progress + 1));
+                    }
+                    @Override
+                    public void onStartTrackingTouch(SeekBar seekBar) {}
+                    @Override
+                    public void onStopTrackingTouch(SeekBar seekBar) {}
+                });
+            }
+            if (mPreloadAheadSeekBar != null && mPreloadAheadLabel != null) {
+                int currentPreload = EnhancementSettings.getReaderPreloadAhead(context);
+                mPreloadAheadSeekBar.setProgress(currentPreload - 1);
+                mPreloadAheadLabel.setText(context.getString(R.string.enh_reader_preload_ahead_label, currentPreload));
+                mPreloadAheadSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    @Override
+                    public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                        mPreloadAheadLabel.setText(context.getString(R.string.enh_reader_preload_ahead_label, progress + 1));
                     }
                     @Override
                     public void onStartTrackingTouch(SeekBar seekBar) {}
@@ -1646,6 +1911,12 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
             int screenRotation = mScreenRotation.getSelectedItemPosition();
             int layoutMode = GalleryView.sanitizeLayoutMode(mReadingDirection.getSelectedItemPosition());
+            boolean perGalleryOnly = mPerGalleryDirection != null
+                    && mPerGalleryDirection.getVisibility() == View.VISIBLE
+                    && mPerGalleryDirection.isChecked();
+            int tapZoneMode = mTapZoneMode != null
+                    ? mTapZoneMode.getSelectedItemPosition()
+                    : EnhancementSettings.getTapZoneMode(GalleryActivity.this);
             boolean modernEngine = mModernWebtoonReader != null
                     ? mModernWebtoonReader.isChecked()
                     : EnhancementSettings.isModernReaderEnabled(GalleryActivity.this);
@@ -1658,6 +1929,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             int maxConcurrentGifs = mMaxGifsSeekBar != null
                     ? (mMaxGifsSeekBar.getProgress() + 1)
                     : EnhancementSettings.getMaxConcurrentGifAnimations(GalleryActivity.this);
+            int preloadAhead = mPreloadAheadSeekBar != null
+                    ? (mPreloadAheadSeekBar.getProgress() + 1)
+                    : EnhancementSettings.getReaderPreloadAhead(GalleryActivity.this);
             int scaleMode = GalleryView.sanitizeScaleMode(mScaleMode.getSelectedItemPosition());
             int startPosition = GalleryView.sanitizeStartPosition(mStartPosition.getSelectedItemPosition());
             boolean keepScreenOn = mKeepScreenOn.isChecked();
@@ -1676,11 +1950,21 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             boolean oldReadingFullscreen = Settings.getReadingFullscreen();
 
             Settings.putScreenRotation(screenRotation);
-            Settings.putReadingDirection(layoutMode);
+            long gid = getCurrentGid();
+            if (gid > 0L && perGalleryOnly) {
+                GalleryReaderPreferencesStore.setGalleryReadingDirectionOverride(GalleryActivity.this, gid, layoutMode);
+            } else {
+                if (gid > 0L) {
+                    GalleryReaderPreferencesStore.clearGalleryReadingDirectionOverride(GalleryActivity.this, gid);
+                }
+                Settings.putReadingDirection(layoutMode);
+            }
+            EnhancementSettings.setTapZoneMode(GalleryActivity.this, tapZoneMode);
             EnhancementSettings.setModernReaderEnabled(GalleryActivity.this, modernEngine);
             EnhancementSettings.setDualPageMode(GalleryActivity.this, dualPageMode);
             EnhancementSettings.setDualPageCoverOffset(GalleryActivity.this, dualCoverOffset);
             EnhancementSettings.setMaxConcurrentGifAnimations(GalleryActivity.this, maxConcurrentGifs);
+            EnhancementSettings.setReaderPreloadAhead(GalleryActivity.this, preloadAhead);
             Settings.putPageScaling(scaleMode);
             Settings.putStartPosition(startPosition);
             Settings.putStartTransferTime(transferTime);
@@ -1725,6 +2009,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                 mReaderHost.setScaleMode(scaleMode);
                 mReaderHost.setStartPosition(startPosition);
                 mReaderHost.setMaxConcurrentGifAnimations(maxConcurrentGifs);
+                mReaderHost.setPreloadAhead(preloadAhead);
                 mReaderHost.setDualPageConfig(
                         EnhancementSettings.isDualPageActiveForOrientation(GalleryActivity.this),
                         dualCoverOffset
@@ -1796,9 +2081,16 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             if (mSeekBarPanel.getVisibility() == View.VISIBLE) {
                 hideSlider(mSeekBarPanel, mSeekBarPanelAnimator);
                 hideSlider(mAutoTransferPanel, mAutoTransferAnimator);
+                if (mBookmarkButton != null && getCurrentGid() > 0L) {
+                    hideSlider(mBookmarkButton, mBookmarkAnimator);
+                }
             } else {
                 showSlider(mSeekBarPanel, mSeekBarPanelAnimator);
                 showSlider(mAutoTransferPanel, mAutoTransferAnimator);
+                if (mBookmarkButton != null && getCurrentGid() > 0L) {
+                    updateBookmarkIcon();
+                    showSlider(mBookmarkButton, mBookmarkAnimator);
+                }
                 SimpleHandler.getInstance().postDelayed(mHideSliderRunnable, HIDE_SLIDER_DELAY);
             }
         }
@@ -1834,6 +2126,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                     GalleryActivity.this.mCurrentIndex = mValue;
                     updateSlider();
                     updateProgress();
+                    updateBookmarkIcon();
                     break;
                 case KEY_TAP_MENU_AREA:
                     onTapMenuArea();

@@ -35,6 +35,8 @@ class PagedPageAdapter(
     interface SpreadGestureCallbacks {
         fun onTapLeftArea()
         fun onTapRightArea()
+        fun onTapNextPage()
+        fun onTapPrevPage()
         fun onTapMenuArea()
         fun onTapSliderArea()
         fun onLongPressPage(pageIndex: Int)
@@ -458,6 +460,8 @@ class PagedPageAdapter(
             zoomContainer.gestureListener = object : PagedZoomContainer.GestureListener {
                 override fun onTapLeftArea() = gestureCallbacks.onTapLeftArea()
                 override fun onTapRightArea() = gestureCallbacks.onTapRightArea()
+                override fun onTapNextPage() = gestureCallbacks.onTapNextPage()
+                override fun onTapPrevPage() = gestureCallbacks.onTapPrevPage()
                 override fun onTapMenuArea() = gestureCallbacks.onTapMenuArea()
                 override fun onTapSliderArea() = gestureCallbacks.onTapSliderArea()
                 override fun onLongPressAt(normalizedX: Float) {

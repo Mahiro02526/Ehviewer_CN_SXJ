@@ -5,12 +5,21 @@ package com.hippo.ehviewer.enhancements.reader
  * memory window eviction in the Vertical/Webtoon Modern Reader.
  */
 class DirectionalPrefetchPlanner(
-    private val prefetchAhead: Int = 3,
+    private var prefetchAhead: Int = 3,
     private val prefetchBehind: Int = 1,
-    private val maxConcurrentRequests: Int = 3,
-    private val retainRadiusNormal: Int = 5,
+    private var maxConcurrentRequests: Int = 3,
+    private var retainRadiusNormal: Int = 5,
     private val retainRadiusLowMemory: Int = 1
 ) {
+
+    fun updatePreloadAhead(pages: Int) {
+        val clamped = pages.coerceIn(1, 12)
+        prefetchAhead = clamped
+        retainRadiusNormal = (clamped + 2).coerceAtLeast(5)
+        maxConcurrentRequests = (clamped / 2 + 1).coerceIn(3, 6)
+    }
+
+    fun currentPreloadAhead(): Int = prefetchAhead
 
     data class Plan(
         val pagesToRequest: List<Int>,

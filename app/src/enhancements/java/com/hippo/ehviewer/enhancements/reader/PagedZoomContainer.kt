@@ -29,6 +29,8 @@ class PagedZoomContainer @JvmOverloads constructor(
     interface GestureListener {
         fun onTapLeftArea()
         fun onTapRightArea()
+        fun onTapNextPage()
+        fun onTapPrevPage()
         fun onTapMenuArea()
         fun onTapSliderArea()
         fun onLongPressAt(normalizedX: Float)
@@ -107,11 +109,15 @@ class PagedZoomContainer @JvmOverloads constructor(
                 val nx = e.x / w
                 val ny = e.y / h
 
-                when {
-                    nx < 1f / 3f -> listener.onTapLeftArea()
-                    nx > 2f / 3f -> listener.onTapRightArea()
-                    ny < 0.5f -> listener.onTapMenuArea()
-                    else -> listener.onTapSliderArea()
+                val mode = com.hippo.ehviewer.enhancements.EnhancementSettings.getTapZoneMode(context)
+                when (ReaderTapZoneResolver.resolve(mode, nx, ny)) {
+                    ReaderTapZoneResolver.Action.LEFT -> listener.onTapLeftArea()
+                    ReaderTapZoneResolver.Action.RIGHT -> listener.onTapRightArea()
+                    ReaderTapZoneResolver.Action.NEXT -> listener.onTapNextPage()
+                    ReaderTapZoneResolver.Action.PREV -> listener.onTapPrevPage()
+                    ReaderTapZoneResolver.Action.MENU -> listener.onTapMenuArea()
+                    ReaderTapZoneResolver.Action.SLIDER -> listener.onTapSliderArea()
+                    ReaderTapZoneResolver.Action.NONE -> return false
                 }
                 return true
             }

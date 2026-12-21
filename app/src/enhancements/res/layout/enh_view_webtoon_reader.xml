@@ -29,4 +29,79 @@
         android:textSize="16sp"
         android:visibility="gone" />
 
+    <!-- [ENHANCEMENT] Compact floating controls shown while Webtoon smooth auto-scroll is active -->
+    <LinearLayout
+        android:id="@+id/enh_autoscroll_pill"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="116dp"
+        android:background="@drawable/enh_bg_floating_pill"
+        android:elevation="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/enh_autoscroll_play_pause"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/enh_autoscroll_pause"
+            android:gravity="center"
+            android:text="⏸"
+            android:textColor="#FFFFFFFF"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/enh_autoscroll_slower"
+            android:layout_width="30dp"
+            android:layout_height="34dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/enh_autoscroll_slower"
+            android:gravity="center"
+            android:text="−"
+            android:textColor="#FFFFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/enh_autoscroll_speed_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="42dp"
+            android:gravity="center"
+            android:text="1.0×"
+            android:textColor="#FFFFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/enh_autoscroll_faster"
+            android:layout_width="30dp"
+            android:layout_height="34dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/enh_autoscroll_faster"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#FFFFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/enh_autoscroll_stop"
+            android:layout_width="32dp"
+            android:layout_height="34dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/enh_autoscroll_stop"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="#FFCCCCCC"
+            android:textSize="14sp" />
+
+    </LinearLayout>
+
 </FrameLayout>

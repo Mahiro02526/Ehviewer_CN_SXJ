@@ -55,12 +55,13 @@ class PagedModernReaderHost(
     private val adapter: PagedPageAdapter
     private val animationScheduler: ViewportAnimationScheduler<Int>
     private val prefetchPlanner = DirectionalPrefetchPlanner(
-        prefetchAhead = 3,
+        prefetchAhead = EnhancementSettings.getReaderPreloadAhead(context),
         prefetchBehind = 1,
-        maxConcurrentRequests = 3,
-        retainRadiusNormal = 6,
+        maxConcurrentRequests = (EnhancementSettings.getReaderPreloadAhead(context) / 2 + 1).coerceIn(3, 6),
+        retainRadiusNormal = (EnhancementSettings.getReaderPreloadAhead(context) + 2).coerceAtLeast(6),
         retainRadiusLowMemory = 2
     )
+    private var lastReportedFailedCount: Int = 0
     private val mainLooperGLRoot: MainLooperGLRoot
 
     private val inFlightPages = HashSet<Int>()
@@ -113,6 +114,8 @@ class PagedModernReaderHost(
             gestureCallbacks = object : PagedPageAdapter.SpreadGestureCallbacks {
                 override fun onTapLeftArea() = pageLeft()
                 override fun onTapRightArea() = pageRight()
+                override fun onTapNextPage() = stepSpread(+1)
+                override fun onTapPrevPage() = stepSpread(-1)
                 override fun onTapMenuArea() = callbacks.onTapMenuArea()
                 override fun onTapSliderArea() = callbacks.onTapSliderArea()
                 override fun onLongPressPage(pageIndex: Int) = callbacks.onLongPressPage(pageIndex)
@@ -283,6 +286,30 @@ class PagedModernReaderHost(
         }
     }
 
+    override fun setPreloadAhead(pages: Int) {
+        prefetchPlanner.updatePreloadAhead(pages)
+        runPrefetchAndEviction(lowMemory = false)
+    }
+
+    override fun getFailedPageCount(): Int = adapter.failedPageIndices().size
+
+    override fun retryAllFailedPages(): Int {
+        if (destroyed || totalPages <= 0) return 0
+        val failed = adapter.failedPageIndices().sorted()
+        if (failed.isEmpty()) return 0
+        for (idx in failed) {
+            retryPage(idx)
+        }
+        notifyFailedCountIfChanged()
+        return failed.size
+    }
+
+    override fun toggleSmoothAutoScroll(): Boolean = false
+
+    override fun isSmoothAutoScrollActive(): Boolean = false
+
+    override fun stopSmoothAutoScroll() = Unit
+
     override fun onGenericMotion(event: MotionEvent): Boolean {
         if (destroyed) return false
         if (event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) &&
@@ -338,6 +365,7 @@ class PagedModernReaderHost(
             return
         }
         adapter.setPageReady(index, image, totalPages)
+        notifyFailedCountIfChanged()
         recyclerView.post {
             refreshViewportAnimations()
             runPrefetchAndEviction(lowMemory = false)
@@ -349,6 +377,7 @@ class PagedModernReaderHost(
         inFlightPages.remove(index)
         val message = error?.takeIf { it.isNotBlank() } ?: context.getString(R.string.error_unknown)
         adapter.setPageError(index, message)
+        notifyFailedCountIfChanged()
         runPrefetchAndEviction(lowMemory = false)
     }
 
@@ -473,6 +502,15 @@ class PagedModernReaderHost(
         adapter.setPageWait(index)
         provider.removeCache(index)
         provider.forceRequest(index)
+        notifyFailedCountIfChanged()
+    }
+
+    private fun notifyFailedCountIfChanged() {
+        val count = adapter.failedPageIndices().size
+        if (count != lastReportedFailedCount) {
+            lastReportedFailedCount = count
+            callbacks.onFailedPagesCountChanged(count)
+        }
     }
 
     private fun runPrefetchAndEviction(lowMemory: Boolean) {

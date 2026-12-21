@@ -27,6 +27,13 @@
         android:padding="@dimen/keyline_margin"
         android:showDividers="middle">
 
+        <!-- [ENHANCEMENT] Batch retry button shown when one or more pages have failed -->
+        <Button
+            android:id="@+id/enh_retry_failed_menu_btn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -70,6 +77,38 @@
                 android:layout_gravity="center_vertical"
                 android:layout_weight="2"
                 android:entries="@array/reading_direction_entries" />
+
+        </LinearLayout>
+
+        <!-- [ENHANCEMENT] Per-gallery reading direction override toggle -->
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/enh_per_gallery_direction"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/enh_reader_per_gallery_direction"
+            android:textColor="?android:attr/textColorPrimary" />
+
+        <!-- [ENHANCEMENT] Customizable Tap Zones & Swipe-Only Mode -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:layout_weight="1"
+                android:text="@string/enh_reader_tap_zone_title"
+                android:textColor="?android:attr/textColorPrimary" />
+
+            <com.hippo.widget.CuteSpinner
+                android:id="@+id/enh_tap_zone_mode"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:layout_weight="2"
+                android:entries="@array/enh_tap_zone_entries" />
 
         </LinearLayout>
 
@@ -127,6 +166,26 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:max="7" />
+
+        </LinearLayout>
+
+        <!-- [ENHANCEMENT] Preload buffer control (1..12 pages ahead) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/enh_preload_ahead_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="?android:attr/textColorPrimary" />
+
+            <SeekBar
+                android:id="@+id/enh_preload_ahead_seekbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="11" />
 
         </LinearLayout>
 

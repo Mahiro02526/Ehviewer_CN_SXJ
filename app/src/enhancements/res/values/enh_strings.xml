@@ -65,4 +65,62 @@
         <item>4</item>
         <item>5</item>
     </string-array>
+
+    <!-- Reader Tap Zones -->
+    <string name="enh_reader_tap_zone_title">Tap zone layout</string>
+    <string-array name="enh_tap_zone_entries">
+        <item>Standard (Left / Center / Right)</item>
+        <item>Swipe-only (Center HUD only)</item>
+        <item>One-handed (Bottom = Next)</item>
+        <item>Reversed (Swap Left / Right)</item>
+    </string-array>
+    <string-array name="enh_tap_zone_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
+
+    <!-- Webtoon Smooth Auto-Scroll -->
+    <string name="enh_autoscroll_play">Resume auto-scroll</string>
+    <string name="enh_autoscroll_pause">Pause auto-scroll</string>
+    <string name="enh_autoscroll_slower">Slower auto-scroll</string>
+    <string name="enh_autoscroll_faster">Faster auto-scroll</string>
+    <string name="enh_autoscroll_stop">Stop auto-scroll</string>
+    <string name="enh_autoscroll_reached_end">Reached end of gallery</string>
+
+    <!-- Per-Gallery Reading Direction & Bookmarks -->
+    <string name="enh_reader_per_gallery_direction">Apply direction to this gallery only</string>
+    <string name="enh_bookmark_toggle">Bookmark page</string>
+    <string name="enh_bookmark_add">Bookmark this page</string>
+    <string name="enh_bookmark_remove">Remove page bookmark</string>
+    <string name="enh_bookmark_added_toast">Bookmarked page %1$d</string>
+    <string name="enh_bookmark_removed_toast">Removed bookmark on page %1$d</string>
+    <string name="enh_bookmarks_title">Page Bookmarks (%1$d)</string>
+    <string name="enh_bookmarks_empty">No bookmarks in this gallery yet.\nTap the bookmark icon in the bottom bar to save a page.</string>
+    <string name="enh_bookmarks_page_item">Page %1$d</string>
+    <string name="enh_bookmarks_clear_all">Clear all</string>
+    <string name="enh_bookmarks_button">Bookmarks (%1$d)</string>
+
+    <!-- Batch Retry Failed Pages & Preload Buffer -->
+    <string name="enh_reader_retry_failed_pill">Retry %1$d failed</string>
+    <string name="enh_reader_retry_failed_button">Retry %1$d failed page(s)</string>
+    <string name="enh_reader_retrying_failed_toast">Retrying %1$d failed page(s)…</string>
+    <string name="enh_reader_no_failed_toast">No failed pages to retry</string>
+    <string name="enh_reader_preload_ahead_label">Preload ahead: %1$d page(s)</string>
+    <string name="enh_reader_preload_ahead_title">Reader preload buffer</string>
+    <string-array name="enh_preload_ahead_entries">
+        <item>2 pages (Save data)</item>
+        <item>3 pages (Balanced)</item>
+        <item>5 pages (Default)</item>
+        <item>8 pages (Fast)</item>
+        <item>12 pages (Max)</item>
+    </string-array>
+    <string-array name="enh_preload_ahead_values">
+        <item>2</item>
+        <item>3</item>
+        <item>5</item>
+        <item>8</item>
+        <item>12</item>
+    </string-array>
 </resources>
