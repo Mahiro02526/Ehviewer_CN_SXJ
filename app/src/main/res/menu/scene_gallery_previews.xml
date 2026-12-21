@@ -19,6 +19,13 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <!-- [ENHANCEMENT] Preview column layout (Auto/2/3/4/5) & thumbnail clarity controls -->
+    <item
+        android:id="@+id/action_preview_layout"
+        android:title="@string/enh_preview_display_menu"
+        android:icon="@drawable/enh_ic_grid_layout_24"
+        app:showAsAction="ifRoom"/>
+
     <item
         android:id="@+id/action_go_to"
         android:title="@string/go_to"

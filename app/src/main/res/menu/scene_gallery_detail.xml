@@ -18,6 +18,11 @@
 <menu
     xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- [ENHANCEMENT] Preview layout (2/3/4/5/Auto) & thumbnail clarity dialog -->
+    <item
+        android:id="@+id/action_preview_layout"
+        android:title="@string/enh_preview_display_menu"/>
+
     <item
         android:id="@+id/action_refresh"
         android:title="@string/refresh"/>

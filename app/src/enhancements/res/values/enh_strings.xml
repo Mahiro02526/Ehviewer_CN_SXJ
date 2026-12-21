@@ -43,4 +43,26 @@
 
     <string name="enh_settings_dynamic_color">Material You dynamic color</string>
     <string name="enh_settings_dynamic_color_summary">Follow wallpaper accent colors on Android 12+</string>
+
+    <string name="enh_preview_display_menu">Layout &amp; Clarity</string>
+    <string name="enh_preview_display_dialog_title">Preview Layout &amp; Clarity</string>
+    <string name="enh_preview_columns_title">Thumbnails per row</string>
+    <string name="enh_preview_sharpen_title">Thumbnail clarity sharpening</string>
+    <string name="enh_preview_sharpen_summary">Applies fast edge sharpening to preview thumbnails with zero extra data</string>
+    <string name="enh_preview_large_mode_title">Request HD Large previews (200×300)</string>
+    <string name="enh_preview_large_mode_summary">Switches E-Hentai previews to Large (ts_l) and sets cover thumbnails to 300px</string>
+    <string-array name="enh_preview_columns_entries">
+        <item>Auto</item>
+        <item>2 per row</item>
+        <item>3 per row</item>
+        <item>4 per row</item>
+        <item>5 per row</item>
+    </string-array>
+    <string-array name="enh_preview_columns_values">
+        <item>0</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+    </string-array>
 </resources>

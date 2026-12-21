@@ -101,6 +101,7 @@ import com.hippo.ehviewer.ui.scene.GalleryInfoScene;
 import com.hippo.ehviewer.ui.scene.GalleryPreviewsScene;
 // [ENHANCEMENT] Total image count label in preview footer
 import com.hippo.ehviewer.enhancements.preview.PreviewEnhancements;
+import com.hippo.ehviewer.enhancements.preview.PreviewLayoutHelper;
 import com.hippo.ehviewer.ui.scene.TransitionNameFactory;
 import com.hippo.ehviewer.ui.scene.download.DownloadsScene;
 import com.hippo.ehviewer.ui.scene.gallery.list.FavoritesScene;
@@ -495,7 +496,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
         outState.putLong(KEY_GID, mGid);
         if (mToken != null) {
-            outState.putString(KEY_TOKEN, mAction);
+            // [ENHANCEMENT] Fix upstream state-restore typo (was saving mAction under KEY_TOKEN)
+            outState.putString(KEY_TOKEN, mToken);
         }
         if (mGalleryDetail != null) {
             outState.putParcelable(KEY_GALLERY_DETAIL, mGalleryDetail);
@@ -657,6 +659,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mPreviewText = (TextView) ViewUtils.$$(mPreviews, R.id.preview_text);
         Ripple.addRipple(mPreviews, isDarkTheme);
         mPreviews.setOnClickListener(this);
+        // [ENHANCEMENT] Long-press preview footer container to open layout & clarity options without stealing clicks from mPreviews
+        mPreviews.setOnLongClickListener(v -> {
+            openDetailPreviewDisplayDialog();
+            return true;
+        });
 
         mProgress = ViewUtils.$$(mainView, R.id.progress);
 
@@ -697,6 +704,12 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         GalleryInfo info = getGalleryInfo();
         if (info != null && mGalleryDetail != null && mPages != null) {
             bindReadProgress(info);
+        }
+        // [ENHANCEMENT] Sync preview column count if changed in GalleryPreviewsScene or Settings
+        Resources res = getResources2();
+        if (res != null && mGridLayout != null && mGalleryDetail != null) {
+            int columnWidth = res.getDimensionPixelOffset(Settings.getThumbSizeResId());
+            PreviewLayoutHelper.applyColumns(mGridLayout, mGridLayout.getContext(), columnWidth);
         }
     }
 
@@ -1198,8 +1211,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
 
 
         int columnWidth = resources.getDimensionPixelOffset(Settings.getThumbSizeResId());
-        mGridLayout.setColumnSize(columnWidth);
-        mGridLayout.setStrategy(SimpleGridAutoSpanLayout.STRATEGY_SUITABLE_SIZE);
+        // [ENHANCEMENT] Apply user-selected fixed preview column count (e.g. 2 per row) or Auto
+        PreviewLayoutHelper.applyColumns(mGridLayout, mPreviewText.getContext(), columnWidth);
 
         // 限制初始显示的预览数量，避免创建过多视图导致滚动卡顿
         // 只显示前27个预览（约3-4行，每行约6-9个），其余通过点击"查看更多"跳转
@@ -1348,6 +1361,9 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                         UrlOpener.openUrl(activity, url, false);
                     }
                     break;
+                case R.id.action_preview_layout:
+                    openDetailPreviewDisplayDialog();
+                    break;
                 case R.id.action_refresh:
                     if (mState != STATE_REFRESH && mState != STATE_REFRESH_HEADER) {
                         adjustViewVisibility(STATE_REFRESH, true);
@@ -1356,6 +1372,36 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                     break;
             }
             return true;
+        });
+    }
+
+    // [ENHANCEMENT] Preview grid columns (Auto/2/3/4/5) & HD clarity controls from GalleryDetail
+    private void openDetailPreviewDisplayDialog() {
+        Context ctx = getEHContext();
+        Resources res = getResources2();
+        if (ctx == null || res == null) {
+            return;
+        }
+        int fallbackWidth = res.getDimensionPixelOffset(Settings.getThumbSizeResId());
+        PreviewLayoutHelper.showDisplayDialog(ctx, (columnsChanged, sharpenChanged, largeModeChanged, largeModeEnabled) -> {
+            if (columnsChanged && mGridLayout != null) {
+                PreviewLayoutHelper.applyColumns(mGridLayout, ctx, fallbackWidth);
+                mGridLayout.requestLayout();
+            }
+            if (largeModeChanged && mGalleryDetail != null) {
+                if (mState != STATE_REFRESH && mState != STATE_REFRESH_HEADER) {
+                    adjustViewVisibility(STATE_REFRESH, true);
+                    String url = PreviewLayoutHelper.buildPreviewPageUrl(
+                            mGalleryDetail.gid,
+                            mGalleryDetail.token,
+                            0,
+                            largeModeEnabled ? "ts_l" : "ts_m"
+                    );
+                    request(url, GetGalleryDetailListener.RESULT_DETAIL);
+                }
+            } else if (sharpenChanged && mGalleryDetail != null) {
+                bindPreviews(mGalleryDetail);
+            }
         });
     }
 

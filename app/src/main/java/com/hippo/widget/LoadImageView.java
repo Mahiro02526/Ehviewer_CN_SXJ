@@ -51,6 +51,9 @@ import com.hippo.ehviewer.client.EhRequest;
 import com.hippo.ehviewer.client.EhUrl;
 import com.hippo.ehviewer.client.data.GalleryDetail;
 import com.hippo.ehviewer.dao.DownloadInfo;
+// [ENHANCEMENT] Optional fast 3x3 unsharp-mask clarity boost for preview thumbnails
+import com.hippo.ehviewer.enhancements.preview.PreviewTileSharpener;
+import com.hippo.ehviewer.widget.FixedThumb;
 import com.hippo.lib.image.Image;
 //import com.hippo.lib.image.ImageBitmap;
 //import com.hippo.lib.image.ImageDrawable;
@@ -224,8 +227,8 @@ public class LoadImageView extends FixedAspectImageView implements Unikery<Image
      * 裁切区域正好盖住整张图时（旧的单张缩略图）直接返回原图。
      */
     @Nullable
-    private static Drawable clipToTile(@NonNull Drawable drawable, int offsetX, int offsetY,
-            int clipWidth, int clipHeight) {
+    private static Drawable clipToTile(@Nullable Context context, @NonNull Drawable drawable,
+            int offsetX, int offsetY, int clipWidth, int clipHeight) {
         Bitmap src = null;
         boolean recycleSrc = false;
         if (drawable instanceof BitmapDrawable) {
@@ -275,7 +278,8 @@ public class LoadImageView extends FixedAspectImageView implements Unikery<Image
 
         try {
             Bitmap tile = Bitmap.createBitmap(src, left, top, width, height);
-            return new BitmapDrawable(null, tile);
+            // [ENHANCEMENT] Crisp bilinear + optional unsharp-mask clarity boost for preview tiles
+            return PreviewTileSharpener.wrapCrispTileDrawable(context, tile);
         } catch (Exception e) {
             Log.d(TAG, "Failed to crop preview tile", e);
             return null;
@@ -403,11 +407,14 @@ public class LoadImageView extends FixedAspectImageView implements Unikery<Image
 
         // 无裁剪（大图预览 resetClip）时直接显示整图；有偏移才按雪碧图切格。
         if (Integer.MIN_VALUE != mOffsetX) {
-            Drawable clipped = clipToTile(drawable, mOffsetX, mOffsetY, mClipWidth, mClipHeight);
+            Drawable clipped = clipToTile(getContext(), drawable, mOffsetX, mOffsetY, mClipWidth, mClipHeight);
             if (clipped == null) {
                 return false;
             }
             drawable = clipped;
+        } else if (this instanceof FixedThumb) {
+            // [ENHANCEMENT] Apply fast clarity sharpening to LargePreviewSet / gallery thumbnails
+            drawable = PreviewTileSharpener.maybeSharpenPreviewDrawable(getContext(), drawable);
         }
 
         onPreSetImageDrawable(drawable, true);

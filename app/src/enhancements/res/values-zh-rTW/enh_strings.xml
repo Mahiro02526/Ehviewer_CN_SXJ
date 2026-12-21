@@ -43,4 +43,26 @@
 
     <string name="enh_settings_dynamic_color">Material You 動態取色</string>
     <string name="enh_settings_dynamic_color_summary">在 Android 12+ 上跟隨桌布動態配色</string>
+
+    <string name="enh_preview_display_menu">排版與清晰度</string>
+    <string name="enh_preview_display_dialog_title">預覽排版與清晰度</string>
+    <string name="enh_preview_columns_title">每行顯示數量</string>
+    <string name="enh_preview_sharpen_title">縮圖銳化增強</string>
+    <string name="enh_preview_sharpen_summary">本地輕量銳化預覽圖線條，零額外流量</string>
+    <string name="enh_preview_large_mode_title">請求高清大圖預覽（200×300）</string>
+    <string name="enh_preview_large_mode_summary">切換 E-Hentai 為大圖預覽（ts_l）並將封面解析度提升至 300px</string>
+    <string-array name="enh_preview_columns_entries">
+        <item>自動</item>
+        <item>每行 2 張</item>
+        <item>每行 3 張</item>
+        <item>每行 4 張</item>
+        <item>每行 5 張</item>
+    </string-array>
+    <string-array name="enh_preview_columns_values">
+        <item>0</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+    </string-array>
 </resources>

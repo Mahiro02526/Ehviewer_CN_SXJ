@@ -19,6 +19,9 @@ object EnhancementSettings {
     private const val KEY_DUAL_PAGE_MODE = "enh_dual_page_mode"
     private const val KEY_DUAL_PAGE_COVER_OFFSET = "enh_dual_page_cover_offset"
     const val KEY_DYNAMIC_COLOR = "enh_dynamic_color"
+    const val KEY_PREVIEW_COLUMNS = "enh_preview_columns"
+    const val KEY_PREVIEW_SHARPEN = "enh_preview_sharpen"
+    const val KEY_PREVIEW_LARGE_MODE = "enh_preview_large_mode"
 
     private const val DEFAULT_MODERN_READER = true
     private const val DEFAULT_MAX_CONCURRENT_GIFS = 4
@@ -27,6 +30,11 @@ object EnhancementSettings {
     private const val DEFAULT_DUAL_PAGE_MODE = DUAL_PAGE_OFF
     private const val DEFAULT_DUAL_PAGE_COVER_OFFSET = true
     private const val DEFAULT_DYNAMIC_COLOR = false
+    const val PREVIEW_COLUMNS_AUTO = 0
+    private const val MIN_PREVIEW_COLUMNS = 2
+    private const val MAX_PREVIEW_COLUMNS = 5
+    private const val DEFAULT_PREVIEW_SHARPEN = true
+    private const val DEFAULT_PREVIEW_LARGE_MODE = false
 
     private fun prefs(context: Context): SharedPreferences =
         PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
@@ -103,5 +111,48 @@ object EnhancementSettings {
     @JvmStatic
     fun setDynamicColorEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_DYNAMIC_COLOR, enabled).apply()
+    }
+
+    /**
+     * Returns 0 for Auto, or fixed column count in 2..5.
+     * Stored as String so PreferenceScreen ListPreference and in-scene dialogs stay in sync.
+     */
+    @JvmStatic
+    fun getPreviewColumnCount(context: Context): Int {
+        val raw = try {
+            prefs(context).getString(KEY_PREVIEW_COLUMNS, "0")
+        } catch (_: ClassCastException) {
+            prefs(context).getInt(KEY_PREVIEW_COLUMNS, PREVIEW_COLUMNS_AUTO).toString()
+        }
+        val parsed = raw?.toIntOrNull() ?: PREVIEW_COLUMNS_AUTO
+        return if (parsed in MIN_PREVIEW_COLUMNS..MAX_PREVIEW_COLUMNS) parsed else PREVIEW_COLUMNS_AUTO
+    }
+
+    @JvmStatic
+    fun setPreviewColumnCount(context: Context, columns: Int) {
+        val sanitized = if (columns in MIN_PREVIEW_COLUMNS..MAX_PREVIEW_COLUMNS) {
+            columns
+        } else {
+            PREVIEW_COLUMNS_AUTO
+        }
+        prefs(context).edit().putString(KEY_PREVIEW_COLUMNS, sanitized.toString()).apply()
+    }
+
+    @JvmStatic
+    fun isPreviewSharpenEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PREVIEW_SHARPEN, DEFAULT_PREVIEW_SHARPEN)
+
+    @JvmStatic
+    fun setPreviewSharpenEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PREVIEW_SHARPEN, enabled).apply()
+    }
+
+    @JvmStatic
+    fun isPreviewLargeModePreferred(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PREVIEW_LARGE_MODE, DEFAULT_PREVIEW_LARGE_MODE)
+
+    @JvmStatic
+    fun setPreviewLargeModePreferred(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PREVIEW_LARGE_MODE, enabled).apply()
     }
 }

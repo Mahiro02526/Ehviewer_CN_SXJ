@@ -131,6 +131,15 @@
         app:entries="@array/thumb_size_entries"
         app:entryValues="@array/thumb_size_entry_values" />
 
+    <!-- [ENHANCEMENT] Manual preview grid columns per row (Auto / 2 / 3 / 4 / 5) -->
+    <com.hippo.preference.ListPreference
+        android:defaultValue="0"
+        android:key="enh_preview_columns"
+        android:summary="%s"
+        android:title="@string/enh_preview_columns_title"
+        app:entries="@array/enh_preview_columns_entries"
+        app:entryValues="@array/enh_preview_columns_values" />
+
     <com.hippo.preference.ListPreference
         android:defaultValue="100"
         android:key="history_info_size"
@@ -148,6 +157,13 @@
         app:allowDividerAbove="true"
         app:entries="@array/thumb_resolution_entries"
         app:entryValues="@array/thumb_resolution_entry_values" />
+
+    <!-- [ENHANCEMENT] Client-side thumbnail clarity sharpening -->
+    <com.hippo.preference.SwitchPreference
+        android:defaultValue="true"
+        android:key="enh_preview_sharpen"
+        android:summary="@string/enh_preview_sharpen_summary"
+        android:title="@string/enh_preview_sharpen_title" />
 
     <com.hippo.preference.SwitchPreference
         android:defaultValue="false"

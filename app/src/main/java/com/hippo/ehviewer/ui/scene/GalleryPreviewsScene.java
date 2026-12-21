@@ -49,11 +49,12 @@ import com.hippo.ehviewer.client.data.GalleryPreview;
 import com.hippo.ehviewer.client.data.PreviewSet;
 import com.hippo.ehviewer.client.exception.EhException;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
-// [ENHANCEMENT] Preview total count, direct image-number jump, prefetch & scroll badge
+// [ENHANCEMENT] Preview total count, direct image-number jump, prefetch, layout & clarity
 import com.hippo.ehviewer.enhancements.preview.PreviewEnhancements;
 import com.hippo.ehviewer.enhancements.preview.PreviewJumpController;
 import com.hippo.ehviewer.enhancements.preview.PreviewJumpDialog;
 import com.hippo.ehviewer.enhancements.preview.PreviewJumpMath;
+import com.hippo.ehviewer.enhancements.preview.PreviewLayoutHelper;
 import com.hippo.ehviewer.enhancements.preview.PreviewPrefetchCoordinator;
 import com.hippo.ehviewer.enhancements.preview.PreviewScrollBadgeHelper;
 import com.hippo.ehviewer.ui.GalleryActivity;
@@ -94,6 +95,8 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     private GalleryPreviewAdapter mAdapter;
     @Nullable
     private GalleryPreviewHelper mHelper;
+    @Nullable
+    private AutoGridLayoutManager mLayoutManager;
     // [ENHANCEMENT] Tracks preview density, pending exact image-number jumps, prefetch cache & live badge
     @Nullable
     private PreviewJumpController mJumpController;
@@ -101,9 +104,10 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     private PreviewPrefetchCoordinator mPrefetchCoordinator;
     @Nullable
     private PreviewScrollBadgeHelper mScrollBadgeHelper;
-    private int mLastRequestedPreviewPage = 0;
     private int mPreviewScrollDirection = 1;
     private boolean mInitialLoadPending = true;
+    @Nullable
+    private String mPendingInlineThumbSet = null;
 
     private boolean mHasFirstRefresh = false;
 
@@ -172,6 +176,9 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         int columnWidth = resources.getDimensionPixelOffset(Settings.getThumbSizeResId());
         AutoGridLayoutManager layoutManager = new AutoGridLayoutManager(context, columnWidth);
         layoutManager.setStrategy(AutoGridLayoutManager.STRATEGY_SUITABLE_SIZE);
+        // [ENHANCEMENT] Apply user-selected fixed column count (e.g. 2 per row) or Auto
+        PreviewLayoutHelper.applyColumns(layoutManager, context, columnWidth);
+        mLayoutManager = layoutManager;
         mRecyclerView.setLayoutManager(layoutManager);
         mRecyclerView.setClipToPadding(false);
         mRecyclerView.setOnItemClickListener(this);
@@ -242,6 +249,7 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
             mRecyclerView.stopScroll();
             mRecyclerView = null;
         }
+        mLayoutManager = null;
 
         mAdapter = null;
     }
@@ -284,6 +292,10 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
 
         int id = item.getItemId();
         switch (id) {
+            case R.id.action_preview_layout:
+                // [ENHANCEMENT] Open Preview Layout (2/3/4/5/Auto) & Clarity controls
+                openPreviewDisplayDialog();
+                return true;
             case R.id.action_go_to:
                 // [ENHANCEMENT] Open direct image-number jump dialog instead of raw preview-page slider
                 openPreviewJumpDialog();
@@ -377,17 +389,16 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                 return;
             }
 
-            mLastRequestedPreviewPage = page;
             // [ENHANCEMENT] Serve prefetched / GalleryDetail-seeded preview page instantly unless explicit refresh
             boolean allowCache = mInitialLoadPending || (type != TYPE_REFRESH && type != TYPE_REFRESH_PAGE);
             mInitialLoadPending = false;
-            if (allowCache && mPrefetchCoordinator != null) {
+            if (allowCache && mPendingInlineThumbSet == null && mPrefetchCoordinator != null) {
                 Pair<PreviewSet, Integer> cached = mPrefetchCoordinator.getCachedPage(page);
                 if (cached != null) {
                     if (mRecyclerView != null) {
-                        mRecyclerView.post(() -> onGetPreviewSetSuccess(cached, taskId));
+                        mRecyclerView.post(() -> onGetPreviewSetSuccess(cached, taskId, page));
                     } else {
-                        onGetPreviewSetSuccess(cached, taskId);
+                        onGetPreviewSetSuccess(cached, taskId, page);
                     }
                     return;
                 }
@@ -395,11 +406,13 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                 mPrefetchCoordinator.invalidatePage(page);
             }
 
-            String url = EhUrl.getGalleryDetailUrl(mGalleryInfo.gid, mGalleryInfo.token, page, false);
+            String inlineSet = mPendingInlineThumbSet;
+            mPendingInlineThumbSet = null;
+            String url = PreviewLayoutHelper.buildPreviewPageUrl(mGalleryInfo.gid, mGalleryInfo.token, page, inlineSet);
             EhRequest request = new EhRequest();
             request.setMethod(EhClient.METHOD_GET_PREVIEW_SET);
             request.setCallback(new GetPreviewSetListener(getContext(),
-                    activity.getStageId(), getTag(), taskId));
+                    activity.getStageId(), getTag(), taskId, page));
             request.setArgs(url);
             mClient.execute(request);
         }
@@ -417,12 +430,25 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                 return;
             }
 
-            mLastRequestedPreviewPage = page;
-            String url = EhUrl.getGalleryDetailUrl(mGalleryInfo.gid, mGalleryInfo.token, page, false);
+            if (mPendingInlineThumbSet == null && mPrefetchCoordinator != null) {
+                Pair<PreviewSet, Integer> cached = mPrefetchCoordinator.getCachedPage(page);
+                if (cached != null) {
+                    if (mRecyclerView != null) {
+                        mRecyclerView.post(() -> onGetPreviewSetSuccess(cached, taskId, page));
+                    } else {
+                        onGetPreviewSetSuccess(cached, taskId, page);
+                    }
+                    return;
+                }
+            }
+
+            String inlineSet = mPendingInlineThumbSet;
+            mPendingInlineThumbSet = null;
+            String url = PreviewLayoutHelper.buildPreviewPageUrl(mGalleryInfo.gid, mGalleryInfo.token, page, inlineSet);
             EhRequest request = new EhRequest();
             request.setMethod(EhClient.METHOD_GET_PREVIEW_SET);
             request.setCallback(new GetPreviewSetListener(getContext(),
-                    activity.getStageId(), getTag(), taskId));
+                    activity.getStageId(), getTag(), taskId, page));
             request.setArgs(url);
             mClient.execute(request);
         }
@@ -545,7 +571,36 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         );
     }
 
-    private void onGetPreviewSetSuccess(Pair<PreviewSet, Integer> result, int taskId) {
+    private void openPreviewDisplayDialog() {
+        Context context = getEHContext();
+        if (context == null) {
+            return;
+        }
+        PreviewLayoutHelper.showDisplayDialog(context, (columnsChanged, sharpenChanged, largeModeChanged, largeModeEnabled) -> {
+            if (columnsChanged && mLayoutManager != null && mRecyclerView != null) {
+                int fallbackWidth = context.getResources().getDimensionPixelOffset(Settings.getThumbSizeResId());
+                PreviewLayoutHelper.applyColumns(mLayoutManager, context, fallbackWidth);
+                mRecyclerView.requestLayout();
+                if (mAdapter != null) {
+                    mAdapter.notifyDataSetChanged();
+                }
+                updatePreviewHeader();
+            } else if (sharpenChanged && mAdapter != null) {
+                mAdapter.notifyDataSetChanged();
+            }
+            if (largeModeChanged) {
+                mPendingInlineThumbSet = largeModeEnabled ? "ts_l" : "ts_m";
+                if (mPrefetchCoordinator != null) {
+                    mPrefetchCoordinator.clearCache();
+                }
+                if (mHelper != null) {
+                    mHelper.refresh();
+                }
+            }
+        });
+    }
+
+    private void onGetPreviewSetSuccess(Pair<PreviewSet, Integer> result, int taskId, int requestedPage) {
         if (null != mHelper && mHelper.isCurrentTask(taskId) && null != mGalleryInfo) {
             PreviewSet previewSet = result.first;
             int size = previewSet.size();
@@ -563,10 +618,10 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
 
             mHelper.onGetPageData(taskId, result.second, 0, list);
 
-            // [ENHANCEMENT] Cache loaded page and silently prefetch adjacent preview pages (+/- 1)
+            // [ENHANCEMENT] Cache loaded page under its exact requestedPage and prefetch adjacent pages
             if (mPrefetchCoordinator != null) {
-                mPrefetchCoordinator.putLoadedPage(mLastRequestedPreviewPage, result);
-                mPrefetchCoordinator.prefetchAround(mLastRequestedPreviewPage, result.second, mPreviewScrollDirection);
+                mPrefetchCoordinator.putLoadedPage(requestedPage, result);
+                mPrefetchCoordinator.prefetchAround(requestedPage, result.second, mPreviewScrollDirection);
             }
 
             // [ENHANCEMENT] Scroll & highlight exact target thumbnail after a jump, then sync header
@@ -595,17 +650,19 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     private static class GetPreviewSetListener extends EhCallback<GalleryPreviewsScene, Pair<PreviewSet, Integer>> {
 
         private final int mTaskId;
+        private final int mRequestedPage;
 
-        public GetPreviewSetListener(Context context, int stageId, String sceneTag, int taskId) {
+        public GetPreviewSetListener(Context context, int stageId, String sceneTag, int taskId, int requestedPage) {
             super(context, stageId, sceneTag);
             mTaskId = taskId;
+            mRequestedPage = requestedPage;
         }
 
         @Override
         public void onSuccess(Pair<PreviewSet, Integer> result) {
             GalleryPreviewsScene scene = getScene();
             if (scene != null) {
-                scene.onGetPreviewSetSuccess(result, mTaskId);
+                scene.onGetPreviewSetSuccess(result, mTaskId, mRequestedPage);
             }
         }
 
