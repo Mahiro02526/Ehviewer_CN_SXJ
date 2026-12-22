@@ -72,6 +72,16 @@
         app:entries="@array/enh_preload_ahead_entries"
         app:entryValues="@array/enh_preload_ahead_values" />
 
+    <!-- [ENHANCEMENT] Manual GIF playback count -->
+    <com.hippo.preference.ListPreference
+        android:defaultValue="0"
+        android:key="enh_gif_playback_count"
+        android:summary="%s"
+        android:title="@string/enh_reader_gif_playback_count_title"
+        app:allowDividerAbove="true"
+        app:entries="@array/enh_gif_playback_count_entries"
+        app:entryValues="@array/enh_gif_playback_count_values" />
+
     <com.hippo.preference.ListPreference
         android:defaultValue="3"
         android:key="page_scaling"

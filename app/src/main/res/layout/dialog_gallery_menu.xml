@@ -169,6 +169,26 @@
 
         </LinearLayout>
 
+        <!-- [ENHANCEMENT] Manual GIF playback count control (0 = Infinite, 1..10 = N plays) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/enh_gif_playback_count_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="?android:attr/textColorPrimary" />
+
+            <SeekBar
+                android:id="@+id/enh_gif_playback_count_seekbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="10" />
+
+        </LinearLayout>
+
         <!-- [ENHANCEMENT] Preload buffer control (1..12 pages ahead) -->
         <LinearLayout
             android:layout_width="match_parent"

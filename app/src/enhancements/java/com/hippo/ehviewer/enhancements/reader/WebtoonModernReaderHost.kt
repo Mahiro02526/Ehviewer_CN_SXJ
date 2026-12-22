@@ -83,7 +83,8 @@ class WebtoonModernReaderHost(
         Image.acquireHardwareAnimatedDecoding()
 
         animationScheduler = ViewportAnimationScheduler(
-            maxConcurrent = EnhancementSettings.getMaxConcurrentGifAnimations(context)
+            maxConcurrent = EnhancementSettings.getMaxConcurrentGifAnimations(context),
+            playbackCount = EnhancementSettings.getGifPlaybackCount(context)
         )
 
         rootView = LayoutInflater.from(context)
@@ -184,6 +185,7 @@ class WebtoonModernReaderHost(
                 adapter.setContainerWidth(newWidth)
             }
             refreshViewportAnimations()
+            runPrefetchAndEviction(lowMemory = false)
         }
 
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -336,6 +338,22 @@ class WebtoonModernReaderHost(
     override fun setMaxConcurrentGifAnimations(maxConcurrent: Int) {
         animationScheduler.maxConcurrent = maxConcurrent
         refreshViewportAnimations()
+    }
+
+    override fun setGifPlaybackCount(playCount: Int) {
+        animationScheduler.playbackCount = playCount
+        refreshViewportAnimations()
+    }
+
+    override fun isPageAnimated(index: Int): Boolean =
+        animationScheduler.hasRegisteredAnimation(index)
+
+    override fun replayPageAnimation(index: Int): Boolean {
+        val replayed = animationScheduler.replayKey(index)
+        if (replayed) {
+            refreshViewportAnimations()
+        }
+        return replayed
     }
 
     override fun setDualPageConfig(dualPageEnabled: Boolean, coverOffset: Boolean) = Unit

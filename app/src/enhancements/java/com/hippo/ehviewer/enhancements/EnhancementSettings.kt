@@ -21,6 +21,7 @@ object EnhancementSettings {
 
     private const val KEY_MODERN_READER = "enh_modern_webtoon_reader"
     private const val KEY_MAX_CONCURRENT_GIFS = "enh_max_concurrent_gifs"
+    const val KEY_GIF_PLAYBACK_COUNT = "enh_gif_playback_count"
     private const val KEY_DUAL_PAGE_MODE = "enh_dual_page_mode"
     private const val KEY_DUAL_PAGE_COVER_OFFSET = "enh_dual_page_cover_offset"
     const val KEY_DYNAMIC_COLOR = "enh_dynamic_color"
@@ -35,6 +36,9 @@ object EnhancementSettings {
     private const val DEFAULT_MAX_CONCURRENT_GIFS = 4
     private const val MIN_CONCURRENT_GIFS = 1
     private const val MAX_CONCURRENT_GIFS = 8
+    const val GIF_PLAYBACK_INFINITE = 0
+    const val MAX_GIF_PLAYBACK_COUNT = 10
+    private const val DEFAULT_GIF_PLAYBACK_COUNT = GIF_PLAYBACK_INFINITE
     private const val DEFAULT_DUAL_PAGE_MODE = DUAL_PAGE_OFF
     private const val DEFAULT_DUAL_PAGE_COVER_OFFSET = true
     private const val DEFAULT_DYNAMIC_COLOR = false
@@ -82,6 +86,27 @@ object EnhancementSettings {
             .edit()
             .putInt(KEY_MAX_CONCURRENT_GIFS, count.coerceIn(MIN_CONCURRENT_GIFS, MAX_CONCURRENT_GIFS))
             .apply()
+    }
+
+    /**
+     * Manual GIF playback count: 0 = loop infinitely, 1..10 = play N times per viewport visit.
+     * Stored as String so Settings ListPreference and in-reader SeekBar stay synced.
+     */
+    @JvmStatic
+    fun getGifPlaybackCount(context: Context): Int {
+        val raw = try {
+            prefs(context).getString(KEY_GIF_PLAYBACK_COUNT, DEFAULT_GIF_PLAYBACK_COUNT.toString())
+        } catch (_: ClassCastException) {
+            prefs(context).getInt(KEY_GIF_PLAYBACK_COUNT, DEFAULT_GIF_PLAYBACK_COUNT).toString()
+        }
+        return (raw?.toIntOrNull() ?: DEFAULT_GIF_PLAYBACK_COUNT)
+            .coerceIn(GIF_PLAYBACK_INFINITE, MAX_GIF_PLAYBACK_COUNT)
+    }
+
+    @JvmStatic
+    fun setGifPlaybackCount(context: Context, count: Int) {
+        val sanitized = count.coerceIn(GIF_PLAYBACK_INFINITE, MAX_GIF_PLAYBACK_COUNT)
+        prefs(context).edit().putString(KEY_GIF_PLAYBACK_COUNT, sanitized.toString()).apply()
     }
 
     @JvmStatic

@@ -74,6 +74,7 @@ import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 // [ENHANCEMENT] Pluggable Modern Reader seam (Vertical + Paged LTR/RTL/Dual-Page + HUD Jump + Bookmarks/Per-Gallery Prefs)
 import com.hippo.ehviewer.enhancements.EnhancementSettings;
+import com.hippo.ehviewer.enhancements.download.FolderSyncMetadataParser;
 import com.hippo.ehviewer.enhancements.reader.GalleryReaderPreferencesStore;
 import com.hippo.ehviewer.enhancements.reader.LegacyGlReaderHost;
 import com.hippo.ehviewer.enhancements.reader.PagedModernReaderHost;
@@ -292,14 +293,28 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
         if (ACTION_DIR.equals(mAction)) {
             if (mFilename != null) {
-                mGalleryProvider = new DirGalleryProvider(UniFile.fromFile(new File(mFilename)));
+                // [ENHANCEMENT] Support zero-copy local-dir: URIs (both filesystem and SAF trees)
+                if (FolderSyncMetadataParser.isSyncedLocalDir(mFilename)) {
+                    UniFile syncedDir = FolderSyncMetadataParser.resolveSyncUniFile(this, mFilename);
+                    if (syncedDir != null) {
+                        mGalleryProvider = new DirGalleryProvider(syncedDir);
+                    }
+                } else {
+                    mGalleryProvider = new DirGalleryProvider(UniFile.fromFile(new File(mFilename)));
+                }
             }
         } else if (ACTION_EH.equals(mAction)) {
             if (mGalleryInfo != null) {
                 mGalleryProvider = new EhGalleryProvider(this, mGalleryInfo);
             }
         } else if (Intent.ACTION_VIEW.equals(mAction)) {
-            if (mUri != null) {
+            // [ENHANCEMENT] Support zero-copy local-archive: URIs (both filesystem and SAF trees)
+            if (FolderSyncMetadataParser.isSyncedLocalArchive(mFilename)) {
+                UniFile syncedArchive = FolderSyncMetadataParser.resolveSyncUniFile(this, mFilename);
+                if (syncedArchive != null) {
+                    mGalleryProvider = new ArchiveGalleryProvider(syncedArchive);
+                }
+            } else if (mUri != null) {
                 // Only support zip now
                 mGalleryProvider = new ArchiveGalleryProvider(this, mUri);
             }
@@ -1653,57 +1668,46 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         builder.setTitle(resources.getString(R.string.page_menu_title, page + 1));
 
         final boolean hasBookmarkOption = getCurrentGid() > 0L;
+        final boolean hasReplayGifOption = mReaderHost != null && mReaderHost.isPageAnimated(page);
         final String bookmarkLabel = hasBookmarkOption
                 ? getString(GalleryReaderPreferencesStore.isBookmarked(this, getCurrentGid(), page)
                         ? R.string.enh_bookmark_remove : R.string.enh_bookmark_add)
                 : null;
 
-        final CharSequence[] items;
+        java.util.ArrayList<CharSequence> itemList = new java.util.ArrayList<>();
+        itemList.add(getString(R.string.page_menu_refresh));
+        itemList.add(getString(R.string.page_menu_share));
+        itemList.add(getString(R.string.page_menu_save));
+        itemList.add(getString(R.string.page_menu_save_to));
         if (mGalleryProvider instanceof EhGalleryProvider && Settings.isLogin()) {
-            items = hasBookmarkOption
-                    ? new CharSequence[]{
-                            getString(R.string.page_menu_refresh),
-                            getString(R.string.page_menu_share),
-                            getString(R.string.page_menu_save),
-                            getString(R.string.page_menu_save_to),
-                            getString(R.string.page_menu_save_origin),
-                            getString(R.string.page_menu_save_origin_to),
-                            bookmarkLabel
-                    }
-                    : new CharSequence[]{
-                            getString(R.string.page_menu_refresh),
-                            getString(R.string.page_menu_share),
-                            getString(R.string.page_menu_save),
-                            getString(R.string.page_menu_save_to),
-                            getString(R.string.page_menu_save_origin),
-                            getString(R.string.page_menu_save_origin_to)
-                    };
-        } else {
-            items = hasBookmarkOption
-                    ? new CharSequence[]{
-                            getString(R.string.page_menu_refresh),
-                            getString(R.string.page_menu_share),
-                            getString(R.string.page_menu_save),
-                            getString(R.string.page_menu_save_to),
-                            bookmarkLabel
-                    }
-                    : new CharSequence[]{
-                            getString(R.string.page_menu_refresh),
-                            getString(R.string.page_menu_share),
-                            getString(R.string.page_menu_save),
-                            getString(R.string.page_menu_save_to)
-                    };
+            itemList.add(getString(R.string.page_menu_save_origin));
+            itemList.add(getString(R.string.page_menu_save_origin_to));
         }
-        pageDialogListener(builder, items, page, hasBookmarkOption);
+        final int replayGifIndex = hasReplayGifOption ? itemList.size() : -1;
+        if (hasReplayGifOption) {
+            itemList.add(getString(R.string.enh_reader_replay_gif));
+        }
+        final int bookmarkIndex = hasBookmarkOption ? itemList.size() : -1;
+        if (hasBookmarkOption) {
+            itemList.add(bookmarkLabel);
+        }
+        final CharSequence[] items = itemList.toArray(new CharSequence[0]);
+        pageDialogListener(builder, items, page, replayGifIndex, bookmarkIndex);
         builder.show();
     }
 
-    private void pageDialogListener(AlertDialog.Builder builder, CharSequence[] items, int page, boolean hasBookmarkOption) {
+    private void pageDialogListener(AlertDialog.Builder builder, CharSequence[] items, int page, int replayGifIndex, int bookmarkIndex) {
         builder.setItems(items, (dialog, which) -> {
             if (mGalleryProvider == null) {
                 return;
             }
-            if (hasBookmarkOption && which == items.length - 1) {
+            if (replayGifIndex >= 0 && which == replayGifIndex) {
+                if (mReaderHost != null) {
+                    mReaderHost.replayPageAnimation(page);
+                }
+                return;
+            }
+            if (bookmarkIndex >= 0 && which == bookmarkIndex) {
                 togglePageBookmark(page);
                 return;
             }
@@ -1749,6 +1753,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         private final SwitchCompat mDualPageCoverOffset;
         private final TextView mMaxGifsLabel;
         private final SeekBar mMaxGifsSeekBar;
+        private final TextView mGifPlaybackCountLabel;
+        private final SeekBar mGifPlaybackCountSeekBar;
         private final TextView mPreloadAheadLabel;
         private final SeekBar mPreloadAheadSeekBar;
         private final Spinner mScaleMode;
@@ -1778,6 +1784,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mDualPageCoverOffset = mView.findViewById(R.id.enh_dual_page_cover_offset);
             mMaxGifsLabel = mView.findViewById(R.id.enh_max_gifs_label);
             mMaxGifsSeekBar = mView.findViewById(R.id.enh_max_gifs_seekbar);
+            mGifPlaybackCountLabel = mView.findViewById(R.id.enh_gif_playback_count_label);
+            mGifPlaybackCountSeekBar = mView.findViewById(R.id.enh_gif_playback_count_seekbar);
             mPreloadAheadLabel = mView.findViewById(R.id.enh_preload_ahead_label);
             mPreloadAheadSeekBar = mView.findViewById(R.id.enh_preload_ahead_seekbar);
             mScaleMode = mView.findViewById(R.id.page_scaling);
@@ -1849,6 +1857,21 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                     public void onStopTrackingTouch(SeekBar seekBar) {}
                 });
             }
+            if (mGifPlaybackCountSeekBar != null && mGifPlaybackCountLabel != null) {
+                int currentGifPlays = EnhancementSettings.getGifPlaybackCount(context);
+                mGifPlaybackCountSeekBar.setProgress(currentGifPlays);
+                mGifPlaybackCountLabel.setText(formatGifPlaybackCountLabel(context, currentGifPlays));
+                mGifPlaybackCountSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    @Override
+                    public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                        mGifPlaybackCountLabel.setText(formatGifPlaybackCountLabel(context, progress));
+                    }
+                    @Override
+                    public void onStartTrackingTouch(SeekBar seekBar) {}
+                    @Override
+                    public void onStopTrackingTouch(SeekBar seekBar) {}
+                });
+            }
             if (mPreloadAheadSeekBar != null && mPreloadAheadLabel != null) {
                 int currentPreload = EnhancementSettings.getReaderPreloadAhead(context);
                 mPreloadAheadSeekBar.setProgress(currentPreload - 1);
@@ -1891,6 +1914,13 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mCustomScreenLightness.setOnCheckedChangeListener((buttonView, isChecked) -> mScreenLightness.setEnabled(isChecked));
         }
 
+        private String formatGifPlaybackCountLabel(Context context, int playCount) {
+            if (playCount <= 0) {
+                return context.getString(R.string.enh_reader_gif_playback_count_infinite);
+            }
+            return context.getString(R.string.enh_reader_gif_playback_count_finite, playCount);
+        }
+
         private void onVolumePageChange(CompoundButton compoundButton, boolean b) {
             if (compoundButton.isChecked()) {
                 mReverseVolumePage.setVisibility(View.VISIBLE);
@@ -1929,6 +1959,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             int maxConcurrentGifs = mMaxGifsSeekBar != null
                     ? (mMaxGifsSeekBar.getProgress() + 1)
                     : EnhancementSettings.getMaxConcurrentGifAnimations(GalleryActivity.this);
+            int gifPlaybackCount = mGifPlaybackCountSeekBar != null
+                    ? mGifPlaybackCountSeekBar.getProgress()
+                    : EnhancementSettings.getGifPlaybackCount(GalleryActivity.this);
             int preloadAhead = mPreloadAheadSeekBar != null
                     ? (mPreloadAheadSeekBar.getProgress() + 1)
                     : EnhancementSettings.getReaderPreloadAhead(GalleryActivity.this);
@@ -1964,6 +1997,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             EnhancementSettings.setDualPageMode(GalleryActivity.this, dualPageMode);
             EnhancementSettings.setDualPageCoverOffset(GalleryActivity.this, dualCoverOffset);
             EnhancementSettings.setMaxConcurrentGifAnimations(GalleryActivity.this, maxConcurrentGifs);
+            EnhancementSettings.setGifPlaybackCount(GalleryActivity.this, gifPlaybackCount);
             EnhancementSettings.setReaderPreloadAhead(GalleryActivity.this, preloadAhead);
             Settings.putPageScaling(scaleMode);
             Settings.putStartPosition(startPosition);
@@ -2009,6 +2043,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                 mReaderHost.setScaleMode(scaleMode);
                 mReaderHost.setStartPosition(startPosition);
                 mReaderHost.setMaxConcurrentGifAnimations(maxConcurrentGifs);
+                mReaderHost.setGifPlaybackCount(gifPlaybackCount);
                 mReaderHost.setPreloadAhead(preloadAhead);
                 mReaderHost.setDualPageConfig(
                         EnhancementSettings.isDualPageActiveForOrientation(GalleryActivity.this),

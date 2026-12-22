@@ -381,7 +381,12 @@ class PagedPageAdapter(
                 imageView.scaleType = ImageView.ScaleType.FIT_CENTER
                 imageView.setImageDrawable(drawable)
                 if (drawable is Animatable) {
-                    val handle = DrawableAnimationHandle(drawable, imageView, drawable)
+                    val handle = DrawableAnimationHandle(
+                        animatable = drawable,
+                        hostView = imageView,
+                        drawable = drawable,
+                        playCountProvider = { animationScheduler.playbackCount }
+                    )
                     registeredAnimHandle = handle
                     animationScheduler.register(pageIndex, handle)
                     onAnimationBound()

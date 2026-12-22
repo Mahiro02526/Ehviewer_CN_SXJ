@@ -65,6 +65,11 @@ public class ArchiveGalleryProvider extends GalleryProvider2 {
     file = UniFile.fromUri(context, uri);
   }
 
+  // [ENHANCEMENT] Direct UniFile constructor for SAF tree child archives resolved via FolderSyncMetadataParser
+  public ArchiveGalleryProvider(@NonNull UniFile uniFile) {
+    file = uniFile;
+  }
+
   @Override
   public void start() {
     super.start();

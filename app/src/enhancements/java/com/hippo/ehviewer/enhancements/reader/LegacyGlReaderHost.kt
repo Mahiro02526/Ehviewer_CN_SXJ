@@ -71,6 +71,12 @@ class LegacyGlReaderHost(
 
     override fun setMaxConcurrentGifAnimations(maxConcurrent: Int) = Unit
 
+    override fun setGifPlaybackCount(playCount: Int) = Unit
+
+    override fun isPageAnimated(index: Int): Boolean = false
+
+    override fun replayPageAnimation(index: Int): Boolean = false
+
     override fun setDualPageConfig(dualPageEnabled: Boolean, coverOffset: Boolean) = Unit
 
     override fun setPreloadAhead(pages: Int) = Unit

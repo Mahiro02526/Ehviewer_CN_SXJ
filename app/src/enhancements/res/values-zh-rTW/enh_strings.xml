@@ -123,4 +123,43 @@
         <item>8</item>
         <item>12</item>
     </string-array>
+
+    <!-- Scan & Sync Folders (Mihon-inspired) -->
+    <string name="enh_folder_sync_menu">掃描並同步資料夾</string>
+    <string name="enh_folder_sync_title">掃描並同步資料夾</string>
+    <string name="enh_folder_sync_pref_summary">自動索引已下載畫廊、本機漫畫目錄與 CBZ/ZIP 壓縮檔（不複製檔案）</string>
+    <string name="enh_folder_sync_description">掃描目前下載目錄，或選擇任意自訂資料夾，自動識別已有畫廊（支援 EhViewer 目錄、Mihon 本機目錄含 details.json/cover.jpg 與 CBZ/ZIP 壓縮檔），無需重複複製檔案。\n\n目前下載目錄：\n%1$s</string>
+    <string name="enh_folder_sync_remove_missing">清理磁碟上已不存在的清單項目（不會刪除檔案）</string>
+    <string name="enh_folder_sync_scan_default">掃描下載目錄</string>
+    <string name="enh_folder_sync_pick_folder">選擇自訂資料夾…</string>
+    <string name="enh_folder_sync_scanning">正在掃描資料夾…</string>
+    <string name="enh_folder_sync_scanning_progress">已掃描 %1$d 項…\n%2$s</string>
+    <string name="enh_folder_sync_done_title">資料夾同步完成</string>
+    <string name="enh_folder_sync_result_summary">新增：%1$d\n更新：%2$d\n已存在跳過：%3$d</string>
+    <string name="enh_folder_sync_result_removed">已清理失效項目：%1$d</string>
+    <string name="enh_folder_sync_result_missing_hint">發現 %1$d 筆記錄在磁碟上不存在（勾選清理項目可移除）。</string>
+    <string name="enh_folder_sync_error">同步失敗：%1$s</string>
+    <string name="enh_folder_sync_missing_open_error">目標資料夾或壓縮檔已被移動或刪除，請重新執行「掃描並同步資料夾」。</string>
+
+    <!-- Manual GIF Playback Count & Replay -->
+    <string name="enh_reader_gif_playback_count_title">GIF 播放次數</string>
+    <string name="enh_reader_gif_playback_count_infinite">GIF 播放次數：無限循環</string>
+    <string name="enh_reader_gif_playback_count_finite">GIF 播放次數：%1$d 次</string>
+    <string name="enh_reader_replay_gif">重新播放 GIF</string>
+    <string-array name="enh_gif_playback_count_entries">
+        <item>無限循環（預設）</item>
+        <item>播放 1 次</item>
+        <item>播放 2 次</item>
+        <item>播放 3 次</item>
+        <item>播放 5 次</item>
+        <item>播放 10 次</item>
+    </string-array>
+    <string-array name="enh_gif_playback_count_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>5</item>
+        <item>10</item>
+    </string-array>
 </resources>

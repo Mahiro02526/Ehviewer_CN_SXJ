@@ -50,6 +50,8 @@ import com.hippo.ehviewer.client.EhUtils.getSuitableTitle
 import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.DownloadService
+import com.hippo.ehviewer.enhancements.download.FolderSyncManager
+import com.hippo.ehviewer.enhancements.download.FolderSyncMetadataParser
 import com.hippo.ehviewer.gallery.A7ZipArchive
 import com.hippo.ehviewer.gallery.A7ZipArchive.A7ZipArchiveEntry
 import com.hippo.ehviewer.gallery.Pipe
@@ -177,20 +179,26 @@ class DownloadAdapter(scene: DownloadsScene, callback: DownloadAdapterCallback) 
 
             var title = getSuitableTitle(info)
             val importedArchive = isImportedArchive(info)
+            val syncedLocalDir = FolderSyncMetadataParser.isSyncedLocalDir(info.archiveUri)
+            val syncedLocalArchive = FolderSyncMetadataParser.isSyncedLocalArchive(info.archiveUri)
             val localAlbum = DownloadAlbumImporter.isLocalAlbum(info)
-            val localImport = importedArchive || localAlbum
-            // Add special prefix for imported archives
-            if (importedArchive) {
+            val restoredLocalThumb = !importedArchive && !localAlbum && !syncedLocalDir && !syncedLocalArchive &&
+                (info.thumb == null || info.thumb == "local")
+            val localImport = importedArchive || localAlbum || syncedLocalDir || syncedLocalArchive
+            // Add special prefix for imported archives and synced local entries
+            if (importedArchive || syncedLocalArchive) {
                 title = "📦 $title"
-            } else if (localAlbum) {
+            } else if (localAlbum || syncedLocalDir) {
                 title = "📁 $title"
             }
-            // Handle thumbnail loading for imported archives
+            // Handle thumbnail loading for imported archives & synced local folders
             if (importedArchive) {
                 holder.thumb.setTag(R.id.thumb, null)
                 // For imported archives, extract first image as thumbnail
                 loadArchiveThumbnail(holder.thumb, Uri.parse(info.archiveUri))
-            } else if (localAlbum) {
+            } else if (syncedLocalDir || syncedLocalArchive) {
+                loadSyncedLocalThumbnail(holder.thumb, info)
+            } else if (localAlbum || restoredLocalThumb) {
                 loadLocalAlbumThumbnail(holder.thumb, info)
             } else {
                 holder.thumb.setTag(R.id.thumb, null)
@@ -271,8 +279,8 @@ class DownloadAdapter(scene: DownloadsScene, callback: DownloadAdapterCallback) 
             return
         }
 
-        // Check if this is an imported archive - skip state judging
-        val isImportedArchive = isImportedArchive(info)
+        // Check if this is an imported archive or synced local entry - skip state judging
+        val isImportedArchive = isImportedArchive(info) || FolderSyncMetadataParser.isSyncedLocalEntry(info.archiveUri)
         if (isImportedArchive) {
             bindState(holder, info, resources.getString(R.string.download_state_finish))
             return
@@ -497,6 +505,45 @@ class DownloadAdapter(scene: DownloadsScene, callback: DownloadAdapterCallback) 
                 }
             })
         }).start()
+    }
+
+    private fun loadSyncedLocalThumbnail(thumb: LoadImageView, info: DownloadInfo) {
+        val cacheKey = "synced:" + (info.archiveUri ?: info.gid.toString())
+        thumb.setTag(R.id.thumb, cacheKey)
+        val cachedThumbnail = thumbnailCache[cacheKey]
+        if (cachedThumbnail != null && !cachedThumbnail.isRecycled) {
+            val resources = mScene.getResources2()
+            if (resources != null) {
+                thumb.load(BitmapDrawable(resources, cachedThumbnail))
+            } else {
+                thumb.setImageBitmap(cachedThumbnail)
+            }
+            return
+        }
+
+        val context = mScene.ehContext ?: return
+        if (FolderSyncMetadataParser.isSyncedLocalArchive(info.archiveUri)) {
+            thumb.setImageResource(R.drawable.v_archive_hh_primary_x48)
+        } else {
+            thumb.load(Color.TRANSPARENT.toDrawable())
+        }
+        Thread {
+            val thumbnail = FolderSyncManager.decodeSyncedThumbnail(context.applicationContext, info)
+            mScene.runOnUiThread {
+                if (cacheKey != thumb.getTag(R.id.thumb)) {
+                    return@runOnUiThread
+                }
+                if (thumbnail != null && !thumbnail.isRecycled) {
+                    thumbnailCache[cacheKey] = thumbnail
+                    val resources = mScene.getResources2()
+                    if (resources != null) {
+                        thumb.load(BitmapDrawable(resources, thumbnail))
+                    } else {
+                        thumb.setImageBitmap(thumbnail)
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun decodeLocalAlbumThumb(info: DownloadInfo): Bitmap? {

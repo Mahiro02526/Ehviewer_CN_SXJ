@@ -78,7 +78,8 @@ class PagedModernReaderHost(
         Image.acquireHardwareAnimatedDecoding()
 
         animationScheduler = ViewportAnimationScheduler(
-            maxConcurrent = EnhancementSettings.getMaxConcurrentGifAnimations(context)
+            maxConcurrent = EnhancementSettings.getMaxConcurrentGifAnimations(context),
+            playbackCount = EnhancementSettings.getGifPlaybackCount(context)
         )
 
         rootView = LayoutInflater.from(context)
@@ -163,6 +164,7 @@ class PagedModernReaderHost(
 
         recyclerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             refreshViewportAnimations()
+            runPrefetchAndEviction(lowMemory = false)
         }
 
         recyclerView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
@@ -287,6 +289,22 @@ class PagedModernReaderHost(
     override fun setMaxConcurrentGifAnimations(maxConcurrent: Int) {
         animationScheduler.maxConcurrent = maxConcurrent
         refreshViewportAnimations()
+    }
+
+    override fun setGifPlaybackCount(playCount: Int) {
+        animationScheduler.playbackCount = playCount
+        refreshViewportAnimations()
+    }
+
+    override fun isPageAnimated(index: Int): Boolean =
+        animationScheduler.hasRegisteredAnimation(index)
+
+    override fun replayPageAnimation(index: Int): Boolean {
+        val replayed = animationScheduler.replayKey(index)
+        if (replayed) {
+            refreshViewportAnimations()
+        }
+        return replayed
     }
 
     override fun setDualPageConfig(dualPageEnabled: Boolean, coverOffset: Boolean) {

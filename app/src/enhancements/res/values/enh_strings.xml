@@ -123,4 +123,43 @@
         <item>8</item>
         <item>12</item>
     </string-array>
+
+    <!-- Scan & Sync Folders (Mihon-inspired) -->
+    <string name="enh_folder_sync_menu">Scan &amp; sync folders</string>
+    <string name="enh_folder_sync_title">Scan &amp; Sync Folders</string>
+    <string name="enh_folder_sync_pref_summary">Index existing EhViewer downloads, local manga folders, and CBZ/ZIP archives</string>
+    <string name="enh_folder_sync_description">Scan your download folder or pick any custom folder to discover downloaded manga (EhViewer folders, Mihon-style folders with details.json/cover.jpg, and CBZ/ZIP archives) without duplicating files.\n\nCurrent download folder:\n%1$s</string>
+    <string name="enh_folder_sync_remove_missing">Remove entries missing from disk (keeps all files)</string>
+    <string name="enh_folder_sync_scan_default">Scan Download Folder</string>
+    <string name="enh_folder_sync_pick_folder">Pick Custom Folder…</string>
+    <string name="enh_folder_sync_scanning">Scanning folders…</string>
+    <string name="enh_folder_sync_scanning_progress">Scanned %1$d items…\n%2$s</string>
+    <string name="enh_folder_sync_done_title">Folder Sync Complete</string>
+    <string name="enh_folder_sync_result_summary">Added: %1$d\nUpdated: %2$d\nAlready synced: %3$d</string>
+    <string name="enh_folder_sync_result_removed">Removed missing entries: %1$d</string>
+    <string name="enh_folder_sync_result_missing_hint">%1$d existing entries were not found on disk (enable cleanup option to prune).</string>
+    <string name="enh_folder_sync_error">Sync failed: %1$s</string>
+    <string name="enh_folder_sync_missing_open_error">Folder or archive was moved or deleted. Run Scan &amp; Sync Folders to refresh.</string>
+
+    <!-- Manual GIF Playback Count & Replay -->
+    <string name="enh_reader_gif_playback_count_title">GIF playback count</string>
+    <string name="enh_reader_gif_playback_count_infinite">GIF playback count: Loop forever</string>
+    <string name="enh_reader_gif_playback_count_finite">GIF playback count: %1$d×</string>
+    <string name="enh_reader_replay_gif">Replay GIF</string>
+    <string-array name="enh_gif_playback_count_entries">
+        <item>Loop forever (Default)</item>
+        <item>1× (Play once)</item>
+        <item>2×</item>
+        <item>3×</item>
+        <item>5×</item>
+        <item>10×</item>
+    </string-array>
+    <string-array name="enh_gif_playback_count_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>5</item>
+        <item>10</item>
+    </string-array>
 </resources>

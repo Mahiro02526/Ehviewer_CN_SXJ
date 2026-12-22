@@ -39,6 +39,12 @@ interface ReaderHost {
 
     fun setMaxConcurrentGifAnimations(maxConcurrent: Int)
 
+    fun setGifPlaybackCount(playCount: Int)
+
+    fun isPageAnimated(index: Int): Boolean
+
+    fun replayPageAnimation(index: Int): Boolean
+
     fun setDualPageConfig(dualPageEnabled: Boolean, coverOffset: Boolean)
 
     fun setPreloadAhead(pages: Int)

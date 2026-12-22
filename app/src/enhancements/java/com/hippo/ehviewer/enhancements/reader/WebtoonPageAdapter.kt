@@ -356,7 +356,10 @@ class WebtoonPageAdapter(
             }
 
             when (state) {
-                is PageState.Idle -> showLoading(position, -1f)
+                is PageState.Idle -> {
+                    showLoading(position, -1f)
+                    onNeedPageData(position)
+                }
                 is PageState.Loading -> showLoading(position, state.percent)
                 is PageState.Error -> showError(position, state.message)
                 is PageState.Ready -> showReady(position, state.wrapper)
@@ -432,7 +435,12 @@ class WebtoonPageAdapter(
                 imageView.setImageDrawable(drawable)
 
                 if (drawable is Animatable) {
-                    val handle = DrawableAnimationHandle(drawable, imageView, drawable)
+                    val handle = DrawableAnimationHandle(
+                        animatable = drawable,
+                        hostView = imageView,
+                        drawable = drawable,
+                        playCountProvider = { animationScheduler.playbackCount }
+                    )
                     registeredAnimHandle = handle
                     animationScheduler.register(position, handle)
                     onAnimationBound()

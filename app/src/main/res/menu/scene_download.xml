@@ -190,6 +190,12 @@
       android:title="@string/download_search_gallery"
       app:showAsAction="never"/>
 
+    <!-- [ENHANCEMENT] Mihon-inspired Scan & Sync Folders -->
+    <item
+        android:id="@+id/enh_action_scan_sync_folders"
+        android:title="@string/enh_folder_sync_menu"
+        app:showAsAction="never"/>
+
     <item
         android:id="@+id/import_local_archive"
         android:title="@string/import_local_archive"

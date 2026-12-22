@@ -29,6 +29,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -42,6 +44,7 @@ import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.download.DownloadManager;
+import com.hippo.ehviewer.enhancements.download.FolderSyncDialog;
 import com.hippo.ehviewer.ui.CommonOperations;
 import com.hippo.ehviewer.ui.DirPickerActivity;
 import com.hippo.unifile.UniFile;
@@ -71,6 +74,7 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
     private static final String KEY_AWAITING_ALL_FILES_ACCESS = "awaiting_all_files_access";
 
     public static final String KEY_DOWNLOAD_LOCATION = "download_location";
+    public static final String KEY_ENH_SCAN_SYNC_FOLDERS = "enh_scan_sync_folders";
     public static final String KEY_EXPORT_DOWNLOAD_ITEMS = "export_download_items";
     public static final String KEY_IMPORT_DOWNLOAD_ITEMS = "import_download_items";
     public static final String KEY_CLEAN_INVALID_DOWNLOAD = "clean_invalid_download";
@@ -78,6 +82,17 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
     @Nullable
     private Preference mDownloadLocation;
     private boolean mAwaitingAllFilesAccess;
+
+    // [ENHANCEMENT] Custom folder picker launcher for Scan & Sync Folders in Download settings
+    private final ActivityResultLauncher<Intent> mSyncFolderPickerLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                Activity activity = getActivity();
+                if (activity != null) {
+                    FolderSyncDialog.handlePickedCustomFolder(activity, result, null);
+                }
+            }
+    );
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -130,6 +145,7 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         Preference imageResolution = findPreference(Settings.KEY_IMAGE_RESOLUTION);
         Preference downloadTimeout = findPreference(Settings.KEY_DOWNLOAD_TIMEOUT);
         mDownloadLocation = findPreference(KEY_DOWNLOAD_LOCATION);
+        Preference scanSyncFolders = findPreference(KEY_ENH_SCAN_SYNC_FOLDERS);
         Preference exportDownloadItems = findPreference(KEY_EXPORT_DOWNLOAD_ITEMS);
         Preference importDownloadItems = findPreference(KEY_IMPORT_DOWNLOAD_ITEMS);
         Preference cleanInvalidDownload = findPreference(KEY_CLEAN_INVALID_DOWNLOAD);
@@ -166,6 +182,9 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
 
         if (mDownloadLocation != null) {
             mDownloadLocation.setOnPreferenceClickListener(this);
+        }
+        if (scanSyncFolders != null) {
+            scanSyncFolders.setOnPreferenceClickListener(this);
         }
         if (exportDownloadItems != null) {
             exportDownloadItems.setOnPreferenceClickListener(this);
@@ -206,6 +225,12 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
                 showDirPickerDialogKK();
             } else {
                 showDirPickerDialogL();
+            }
+            return true;
+        } else if (KEY_ENH_SCAN_SYNC_FOLDERS.equals(key)) {
+            Activity activity = getActivity();
+            if (activity != null) {
+                FolderSyncDialog.show(activity, mSyncFolderPickerLauncher, null);
             }
             return true;
         } else if (KEY_EXPORT_DOWNLOAD_ITEMS.equals(key)) {

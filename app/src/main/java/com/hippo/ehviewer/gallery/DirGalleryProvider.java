@@ -16,6 +16,8 @@
 
 package com.hippo.ehviewer.gallery;
 
+import android.graphics.ImageDecoder;
+import android.os.Build;
 import android.os.Process;
 import android.util.Log;
 import androidx.annotation.NonNull;
@@ -33,10 +35,12 @@ import com.hippo.lib.yorozuya.IOUtils;
 import com.hippo.lib.yorozuya.StringUtils;
 import com.hippo.lib.yorozuya.thread.PriorityThread;
 
+import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Stack;
@@ -224,9 +228,22 @@ public class DirGalleryProvider extends GalleryProvider2 implements Runnable {
             InputStream is = null;
             try {
                 is = files[index].openInputStream();
-//                Image image = Image.decode(is, true);
-                Image image = Image.decode((FileInputStream) is, false);
-//                Image1 image1 = Image1.decode((FileInputStream) is, false);
+                Image image;
+                if (is instanceof FileInputStream) {
+                    image = Image.decode((FileInputStream) is, false);
+                } else {
+                    // [ENHANCEMENT] Fallback for SAF providers that return non-FileInputStream
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    IOUtils.copy(is, baos);
+                    byte[] bytes = baos.toByteArray();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        ImageDecoder.Source src = ImageDecoder.createSource(ByteBuffer.wrap(bytes));
+                        image = Image.decode(ImageDecoder.decodeDrawable(src), false);
+                    } else {
+                        android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                        image = bmp != null ? Image.create(bmp) : null;
+                    }
+                }
                 mDecodingIndex.lazySet(GalleryPageView.INVALID_INDEX);
                 if (image != null) {
                     notifyPageSucceed(index, image);

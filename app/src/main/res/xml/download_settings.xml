@@ -23,6 +23,14 @@
         app:allowDividerAbove="true"
         app:iconSpaceReserved="false" />
 
+    <!-- [ENHANCEMENT] Scan & sync local/existing manga folders into Downloads -->
+    <Preference
+        android:key="enh_scan_sync_folders"
+        android:title="@string/enh_folder_sync_title"
+        android:summary="@string/enh_folder_sync_pref_summary"
+        app:allowDividerAbove="true"
+        app:iconSpaceReserved="false" />
+
     <com.hippo.preference.SwitchPreference
         android:defaultValue="false"
         android:key="media_scan"

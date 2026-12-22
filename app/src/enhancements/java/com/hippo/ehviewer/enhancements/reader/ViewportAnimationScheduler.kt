@@ -1,11 +1,35 @@
 package com.hippo.ehviewer.enhancements.reader
 
 import android.graphics.drawable.Animatable
+import android.graphics.drawable.Animatable2
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.widget.ImageView
 import kotlin.math.abs
+
+/**
+ * Pure mapping between user-facing total GIF play counts and Android's
+ * [AnimatedImageDrawable.setRepeatCount] convention.
+ *
+ * Android counts *repeats* after the first play:
+ * - `repeatCount = REPEAT_INFINITE (-1)` -> loop forever
+ * - `repeatCount = 0` -> play 1 time
+ * - `repeatCount = N - 1` -> play N times total
+ */
+object GifRepeatPolicy {
+    const val PLAY_INFINITE = 0
+    const val ANDROID_REPEAT_INFINITE = -1
+
+    @JvmStatic
+    fun toAndroidRepeatCount(playCount: Int): Int {
+        return if (playCount <= PLAY_INFINITE) {
+            ANDROID_REPEAT_INFINITE
+        } else {
+            (playCount - 1).coerceAtLeast(0)
+        }
+    }
+}
 
 /**
  * Pure, framework-independent handle representing a controllable animation.
@@ -17,23 +41,49 @@ interface AnimationHandle {
     fun onDetachedFromWindow() {
         stop()
     }
+    fun onPlaybackCountChanged(playCount: Int) {}
+    fun replay() {
+        stop()
+        start()
+    }
 }
 
 /**
  * Android Drawable adapter wrapping [AnimatedImageDrawable] / [Animatable] bound to a host [View].
  *
- * Prevents two common Android 9–15 RecyclerView GIF freezing bugs:
+ * Prevents two common Android 9–15 RecyclerView GIF freezing bugs while also supporting
+ * user-configurable finite playback counts:
  * 1. Starting an AnimatedImageDrawable before its ImageView is attached to the window
  *    (which can leave RenderThread without a live frame pump even though isRunning == true).
  * 2. Skipping restart after a cached ViewHolder detaches and re-attaches without rebinding.
+ * 3. Respecting finite playback counts: once a GIF completes its N plays inside the current
+ *    viewport visit, tiny scroll updates will NOT restart it until it leaves & re-enters the
+ *    viewport, the user changes playback count, or the user explicitly triggers Replay.
  */
 class DrawableAnimationHandle(
     private val animatable: Animatable,
     private val hostView: View? = null,
-    private val drawable: Drawable? = animatable as? Drawable
+    private val drawable: Drawable? = animatable as? Drawable,
+    private val playCountProvider: () -> Int = { GifRepeatPolicy.PLAY_INFINITE }
 ) : AnimationHandle {
 
     private var runningWhileAttached: Boolean = false
+    private var completedInCurrentVisit: Boolean = false
+    private var stoppingProgrammatically: Boolean = false
+    private var callbackRegistered: Boolean = false
+    private var appliedPlayCount: Int = Int.MIN_VALUE
+
+    private val completionCallback = object : Animatable2.AnimationCallback() {
+        override fun onAnimationEnd(drawable: Drawable?) {
+            if (stoppingProgrammatically) {
+                return
+            }
+            runningWhileAttached = false
+            if (playCountProvider() > GifRepeatPolicy.PLAY_INFINITE) {
+                completedInCurrentVisit = true
+            }
+        }
+    }
 
     override val isRunning: Boolean
         get() {
@@ -49,6 +99,12 @@ class DrawableAnimationHandle(
             return
         }
 
+        val desiredPlayCount = playCountProvider()
+        if (completedInCurrentVisit && desiredPlayCount == appliedPlayCount && desiredPlayCount > GifRepeatPolicy.PLAY_INFINITE) {
+            // Already finished its requested N plays during this viewport visit.
+            return
+        }
+
         val targetDrawable = drawable
         if (view is ImageView && targetDrawable != null) {
             if (view.drawable !== targetDrawable) {
@@ -61,15 +117,25 @@ class DrawableAnimationHandle(
         targetDrawable?.setVisible(true, false)
 
         if (animatable is AnimatedImageDrawable) {
-            animatable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-        }
-
-        if (!runningWhileAttached || !animatable.isRunning) {
-            // Force a clean stop -> start cycle when re-entering the viewport so RenderThread
-            // always resumes pumping frames even if isRunning was left stale after detach.
-            if (animatable.isRunning) {
-                animatable.stop()
+            if (!callbackRegistered) {
+                animatable.registerAnimationCallback(completionCallback)
+                callbackRegistered = true
             }
+            val androidRepeat = GifRepeatPolicy.toAndroidRepeatCount(desiredPlayCount)
+            if (animatable.repeatCount != androidRepeat) {
+                animatable.repeatCount = androidRepeat
+            }
+        }
+        val playCountChanged = appliedPlayCount != desiredPlayCount
+        appliedPlayCount = desiredPlayCount
+
+        if (!runningWhileAttached || !animatable.isRunning || playCountChanged) {
+            // Force a clean stop -> start cycle when re-entering the viewport or changing count
+            // so RenderThread always resumes pumping frames from frame 0.
+            if (animatable.isRunning) {
+                stopAnimatableProgrammatically()
+            }
+            completedInCurrentVisit = false
             animatable.start()
             runningWhileAttached = true
             view?.invalidate()
@@ -78,18 +144,51 @@ class DrawableAnimationHandle(
 
     override fun stop() {
         runningWhileAttached = false
+        completedInCurrentVisit = false
         if (animatable.isRunning) {
-            animatable.stop()
+            stopAnimatableProgrammatically()
         }
         drawable?.setVisible(false, false)
     }
 
     override fun onDetachedFromWindow() {
         runningWhileAttached = false
+        completedInCurrentVisit = false
         if (animatable.isRunning) {
-            animatable.stop()
+            stopAnimatableProgrammatically()
         }
         drawable?.setVisible(false, false)
+    }
+
+    override fun onPlaybackCountChanged(playCount: Int) {
+        completedInCurrentVisit = false
+        appliedPlayCount = Int.MIN_VALUE
+        if (animatable is AnimatedImageDrawable) {
+            animatable.repeatCount = GifRepeatPolicy.toAndroidRepeatCount(playCount)
+        }
+        if (runningWhileAttached && animatable.isRunning) {
+            stopAnimatableProgrammatically()
+            runningWhileAttached = false
+        }
+    }
+
+    override fun replay() {
+        completedInCurrentVisit = false
+        appliedPlayCount = Int.MIN_VALUE
+        if (animatable.isRunning) {
+            stopAnimatableProgrammatically()
+        }
+        runningWhileAttached = false
+        start()
+    }
+
+    private fun stopAnimatableProgrammatically() {
+        stoppingProgrammatically = true
+        try {
+            animatable.stop()
+        } finally {
+            stoppingProgrammatically = false
+        }
     }
 }
 
@@ -112,14 +211,29 @@ data class VisibleAnimatedItem<K>(
  * - Off-screen or detached items are immediately frozen to save RenderThread & memory bandwidth.
  * - Re-attached cached items cleanly re-register and resume the moment they scroll back into view.
  * - Host lifecycle pause/resume halts and cleanly restores active animations.
+ * - Supports configurable finite playback counts (`0` = infinite, `1..N` = play N times per visit)
+ *   plus on-demand [replayKey].
  */
 class ViewportAnimationScheduler<K>(
-    maxConcurrent: Int = 4
+    maxConcurrent: Int = 4,
+    playbackCount: Int = GifRepeatPolicy.PLAY_INFINITE
 ) {
     var maxConcurrent: Int = maxConcurrent.coerceAtLeast(1)
         set(value) {
             field = value.coerceAtLeast(1)
             reconcile()
+        }
+
+    var playbackCount: Int = playbackCount.coerceAtLeast(GifRepeatPolicy.PLAY_INFINITE)
+        set(value) {
+            val sanitized = value.coerceAtLeast(GifRepeatPolicy.PLAY_INFINITE)
+            if (field != sanitized) {
+                field = sanitized
+                for (handle in registered.values) {
+                    handle.onPlaybackCountChanged(sanitized)
+                }
+                reconcile()
+            }
         }
 
     private val registered = LinkedHashMap<K, AnimationHandle>()
@@ -154,6 +268,20 @@ class ViewportAnimationScheduler<K>(
             existing.stop()
             reconcile()
         }
+    }
+
+    fun hasRegisteredAnimation(key: K): Boolean = key in registered
+
+    /**
+     * Explicitly replays a registered animation from frame 0 (useful when finite playback count
+     * has finished and the user wants to watch it again).
+     */
+    fun replayKey(key: K): Boolean {
+        val handle = registered[key] ?: return false
+        if (hostPaused) return false
+        handle.replay()
+        reconcile()
+        return true
     }
 
     fun updateViewport(

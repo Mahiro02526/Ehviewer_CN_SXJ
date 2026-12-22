@@ -73,6 +73,8 @@ import com.hippo.ehviewer.download.DownloadManager;
 import com.hippo.ehviewer.download.DownloadService;
 // [ENHANCEMENT] Retry-all-failed & storage inspector
 import com.hippo.ehviewer.enhancements.download.DownloadQueueEnhancements;
+import com.hippo.ehviewer.enhancements.download.FolderSyncDialog;
+import com.hippo.ehviewer.enhancements.download.FolderSyncMetadataParser;
 import com.hippo.ehviewer.enhancements.download.StorageInspectorDialog;
 import com.hippo.ehviewer.event.SomethingNeedRefresh;
 import com.hippo.ehviewer.spider.SpiderInfo;
@@ -208,6 +210,21 @@ public class DownloadsScene extends ToolbarScene
     private final ActivityResultLauncher<Intent> folderPickerLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
             mAlbumImporter::handleSelectedFolder
+    );
+
+    // [ENHANCEMENT] Custom folder picker for Mihon-inspired Scan & Sync Folders
+    @NonNull
+    private final ActivityResultLauncher<Intent> syncFolderPickerLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                Activity activity = getActivity2();
+                if (activity != null) {
+                    FolderSyncDialog.handlePickedCustomFolder(activity, result, () -> {
+                        updateForLabel();
+                        updateView();
+                    });
+                }
+            }
     );
 
     @Override
@@ -700,7 +717,13 @@ public class DownloadsScene extends ToolbarScene
             case R.id.import_local_album:
                 mAlbumImporter.importLocalAlbum(folderPickerLauncher);
                 return true;
-            // [ENHANCEMENT] Batch retry failed downloads & storage/cache inspector
+            // [ENHANCEMENT] Scan & sync folders, batch retry failed downloads, & storage/cache inspector
+            case R.id.enh_action_scan_sync_folders:
+                FolderSyncDialog.show(activity, syncFolderPickerLauncher, () -> {
+                    updateForLabel();
+                    updateView();
+                });
+                return true;
             case R.id.enh_action_retry_failed:
                 DownloadQueueEnhancements.retryAllFailed(activity, mList);
                 return true;
@@ -793,8 +816,28 @@ public class DownloadsScene extends ToolbarScene
 
             DownloadInfo downloadInfo = list.get(positionInList(position));
             Intent intent = new Intent(activity, GalleryActivity.class);
-            // Check if this is an imported archive
-            if (downloadInfo.archiveUri != null && downloadInfo.archiveUri.startsWith("content://")) {
+            // [ENHANCEMENT] Zero-copy synced local folders & archives
+            if (FolderSyncMetadataParser.isSyncedLocalDir(downloadInfo.archiveUri)) {
+                com.hippo.unifile.UniFile resolvedDir = FolderSyncMetadataParser.resolveSyncUniFile(
+                        getEHContext(), downloadInfo.archiveUri);
+                if (resolvedDir == null || !resolvedDir.isDirectory()) {
+                    Toast.makeText(getEHContext(), R.string.enh_folder_sync_missing_open_error, Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+                intent.setAction(GalleryActivity.ACTION_DIR);
+                intent.putExtra(GalleryActivity.KEY_FILENAME, downloadInfo.archiveUri);
+                intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, downloadInfo);
+            } else if (FolderSyncMetadataParser.isSyncedLocalArchive(downloadInfo.archiveUri)) {
+                com.hippo.unifile.UniFile resolvedArchive = FolderSyncMetadataParser.resolveSyncUniFile(
+                        getEHContext(), downloadInfo.archiveUri);
+                if (resolvedArchive == null || !resolvedArchive.exists()) {
+                    Toast.makeText(getEHContext(), R.string.enh_folder_sync_missing_open_error, Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+                intent.setAction(Intent.ACTION_VIEW);
+                intent.putExtra(GalleryActivity.KEY_FILENAME, downloadInfo.archiveUri);
+                intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, downloadInfo);
+            } else if (downloadInfo.archiveUri != null && downloadInfo.archiveUri.startsWith("content://")) {
                 // This is an imported archive, ensure URI permission is available
                 Uri archiveUri = Uri.parse(downloadInfo.archiveUri);
                 try {

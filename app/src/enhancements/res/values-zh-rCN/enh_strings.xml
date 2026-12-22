@@ -123,4 +123,43 @@
         <item>8</item>
         <item>12</item>
     </string-array>
+
+    <!-- Scan & Sync Folders (Mihon-inspired) -->
+    <string name="enh_folder_sync_menu">扫描并同步文件夹</string>
+    <string name="enh_folder_sync_title">扫描并同步文件夹</string>
+    <string name="enh_folder_sync_pref_summary">自动索引已下载画廊、本地漫画目录及 CBZ/ZIP 压缩包（不复制文件）</string>
+    <string name="enh_folder_sync_description">扫描当前下载目录，或选择任意自定义文件夹，自动识别已有画廊（支持 EhViewer 目录、Mihon 本地目录含 details.json/cover.jpg 及 CBZ/ZIP 压缩包），无需重复拷贝文件。\n\n当前下载目录：\n%1$s</string>
+    <string name="enh_folder_sync_remove_missing">清理磁盘上已不存在的列表条目（不会删除文件）</string>
+    <string name="enh_folder_sync_scan_default">扫描下载目录</string>
+    <string name="enh_folder_sync_pick_folder">选择自定义文件夹…</string>
+    <string name="enh_folder_sync_scanning">正在扫描文件夹…</string>
+    <string name="enh_folder_sync_scanning_progress">已扫描 %1$d 项…\n%2$s</string>
+    <string name="enh_folder_sync_done_title">文件夹同步完成</string>
+    <string name="enh_folder_sync_result_summary">新增：%1$d\n更新：%2$d\n已存在跳过：%3$d</string>
+    <string name="enh_folder_sync_result_removed">已清理失效条目：%1$d</string>
+    <string name="enh_folder_sync_result_missing_hint">发现 %1$d 条记录在磁盘上不存在（勾选清理项可移除）。</string>
+    <string name="enh_folder_sync_error">同步失败：%1$s</string>
+    <string name="enh_folder_sync_missing_open_error">目标文件夹或压缩包已被移动或删除，请重新运行“扫描并同步文件夹”。</string>
+
+    <!-- Manual GIF Playback Count & Replay -->
+    <string name="enh_reader_gif_playback_count_title">GIF 播放次数</string>
+    <string name="enh_reader_gif_playback_count_infinite">GIF 播放次数：无限循环</string>
+    <string name="enh_reader_gif_playback_count_finite">GIF 播放次数：%1$d 次</string>
+    <string name="enh_reader_replay_gif">重新播放 GIF</string>
+    <string-array name="enh_gif_playback_count_entries">
+        <item>无限循环（默认）</item>
+        <item>播放 1 次</item>
+        <item>播放 2 次</item>
+        <item>播放 3 次</item>
+        <item>播放 5 次</item>
+        <item>播放 10 次</item>
+    </string-array>
+    <string-array name="enh_gif_playback_count_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>5</item>
+        <item>10</item>
+    </string-array>
 </resources>
