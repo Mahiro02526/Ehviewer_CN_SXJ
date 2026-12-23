@@ -6,7 +6,7 @@
     <string name="enh_reader_modern_webtoon_engine">現代多 GIF 閱讀器（全模式）</string>
     <string name="enh_reader_dual_page_mode">雙頁拼頁模式</string>
     <string name="enh_reader_dual_page_cover_offset">雙頁模式首頁單獨成頁</string>
-    <string name="enh_reader_max_concurrent_gifs">最大同時播放 GIF 數：%1$d</string>
+    <string name="enh_reader_max_concurrent_gifs">同畫面同時播放 GIF 上限：%1$d</string>
     <string name="enh_reader_jump_title">跳轉到指定頁</string>
     <string name="enh_reader_jump_summary">目前第 %1$d / %2$d 頁</string>
 
@@ -142,9 +142,9 @@
     <string name="enh_folder_sync_missing_open_error">目標資料夾或壓縮檔已被移動或刪除，請重新執行「掃描並同步資料夾」。</string>
 
     <!-- Manual GIF Playback Count & Replay -->
-    <string name="enh_reader_gif_playback_count_title">GIF 播放次數</string>
-    <string name="enh_reader_gif_playback_count_infinite">GIF 播放次數：無限循環</string>
-    <string name="enh_reader_gif_playback_count_finite">GIF 播放次數：%1$d 次</string>
+    <string name="enh_reader_gif_playback_count_title">單個 GIF 播放次數</string>
+    <string name="enh_reader_gif_playback_count_infinite">單個 GIF 播放次數：無限循環</string>
+    <string name="enh_reader_gif_playback_count_finite">單個 GIF 播放次數：%1$d 次</string>
     <string name="enh_reader_replay_gif">重新播放 GIF</string>
     <string-array name="enh_gif_playback_count_entries">
         <item>無限循環（預設）</item>

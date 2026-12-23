@@ -49,7 +49,7 @@ public class GalleryListParser {
     private static final Pattern PATTERN_RATING = Pattern.compile("\\d+px");
     private static final Pattern PATTERN_THUMB_SIZE = Pattern.compile("height:(\\d+)px;width:(\\d+)px");
     private static final Pattern PATTERN_FAVORITE_SLOT = Pattern.compile("background-color:rgba\\((\\d+),(\\d+),(\\d+),");
-    private static final Pattern PATTERN_PAGES = Pattern.compile("(\\d+) page");
+    private static final Pattern PATTERN_PAGES = Pattern.compile("(\\d[\\d,]*)\\s+pages?", Pattern.CASE_INSENSITIVE);
     private static final Pattern PATTERN_NEXT_PAGE = Pattern.compile("page=(\\d+)");
     private static final Pattern PATTERN_NEXT_EX_PAGE = Pattern.compile("next=(\\d+)");
     private static final Pattern PATTERN_RESULT_COUNT_PAGE = Pattern.compile("Found .* results");
@@ -367,7 +367,14 @@ public class GalleryListParser {
             if (div != null) {
                 Matcher matcher = PATTERN_PAGES.matcher(div.text());
                 if (matcher.find()) {
-                    gi.pages = NumberUtils.parseIntSafely(matcher.group(1), 0);
+                    gi.pages = NumberUtils.parseIntSafely(matcher.group(1).replace(",", ""), 0);
+                }
+            }
+            // [ENHANCEMENT] Fallback scan inside glthumb when DOM child index varies
+            if (gi.pages == 0) {
+                Matcher fallback = PATTERN_PAGES.matcher(glThumb.text());
+                if (fallback.find()) {
+                    gi.pages = NumberUtils.parseIntSafely(fallback.group(1).replace(",", ""), 0);
                 }
             }
         }
@@ -437,7 +444,13 @@ public class GalleryListParser {
             if (children.size() > pagesIndex) {
                 Matcher matcher = PATTERN_PAGES.matcher(children.get(pagesIndex).text());
                 if (matcher.find()) {
-                    gi.pages = NumberUtils.parseIntSafely(matcher.group(1), 0);
+                    gi.pages = NumberUtils.parseIntSafely(matcher.group(1).replace(",", ""), 0);
+                }
+            }
+            if (gi.pages == 0) {
+                Matcher fallback = PATTERN_PAGES.matcher(gl.text());
+                if (fallback.find()) {
+                    gi.pages = NumberUtils.parseIntSafely(fallback.group(1).replace(",", ""), 0);
                 }
             }
         }
@@ -448,8 +461,21 @@ public class GalleryListParser {
             if (div != null) {
                 Matcher matcher = PATTERN_PAGES.matcher(div.text());
                 if (matcher.find()) {
-                    gi.pages = NumberUtils.parseIntSafely(matcher.group(1), 0);
+                    gi.pages = NumberUtils.parseIntSafely(matcher.group(1).replace(",", ""), 0);
                 }
+            }
+            if (gi.pages == 0) {
+                Matcher fallback = PATTERN_PAGES.matcher(gl5t.text());
+                if (fallback.find()) {
+                    gi.pages = NumberUtils.parseIntSafely(fallback.group(1).replace(",", ""), 0);
+                }
+            }
+        }
+        // [ENHANCEMENT] Final card-level fallback for any list mode DOM variation
+        if (gi.pages == 0) {
+            Matcher fallback = PATTERN_PAGES.matcher(e.text());
+            if (fallback.find()) {
+                gi.pages = NumberUtils.parseIntSafely(fallback.group(1).replace(",", ""), 0);
             }
         }
 

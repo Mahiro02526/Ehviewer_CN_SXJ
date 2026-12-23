@@ -195,8 +195,26 @@ public class GalleryInfo implements Parcelable {
         if (simpleTags != null) {
             generateSLangFromTags();
         }
+        // [ENHANCEMENT] Also inspect Compact/Extended tgList tags when simpleTags is absent
+        if (simpleLanguage == null && tgList != null) {
+            generateSLangFromTgList();
+        }
         if (simpleLanguage == null && title != null) {
             generateSLangFromTitle();
+        }
+    }
+
+    private void generateSLangFromTgList() {
+        if (tgList == null) {
+            return;
+        }
+        for (String tag : tgList) {
+            for (int i = 0; i < S_LANGS.length; i++) {
+                if (S_LANG_TAGS[i].equals(tag)) {
+                    simpleLanguage = S_LANGS[i];
+                    return;
+                }
+            }
         }
     }
 
@@ -362,7 +380,7 @@ public class GalleryInfo implements Parcelable {
         galleryInfo.pages = object.getIntValue("pages");
         galleryInfo.rated = object.getBoolean("rated");
         galleryInfo.rating = object.getFloat("rating");
-        galleryInfo.simpleLanguage = object.getString("");
+        galleryInfo.simpleLanguage = object.getString("simpleLanguage");
         JSONArray simpleTagsArr = object.getJSONArray("simpleTags");
         if (simpleTagsArr != null) {
             try {

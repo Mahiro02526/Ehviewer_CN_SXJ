@@ -16,10 +16,12 @@ class DirectionalPrefetchPlanner(
         val clamped = pages.coerceIn(1, 12)
         prefetchAhead = clamped
         retainRadiusNormal = (clamped + 2).coerceAtLeast(5)
-        maxConcurrentRequests = (clamped / 2 + 1).coerceIn(3, 6)
+        maxConcurrentRequests = clamped.coerceIn(4, 6)
     }
 
     fun currentPreloadAhead(): Int = prefetchAhead
+
+    fun currentRetainRadius(): Int = retainRadiusNormal
 
     data class Plan(
         val pagesToRequest: List<Int>,

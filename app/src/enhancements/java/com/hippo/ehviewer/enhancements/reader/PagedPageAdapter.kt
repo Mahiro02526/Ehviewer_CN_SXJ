@@ -30,7 +30,8 @@ class PagedPageAdapter(
     private val onNeedPageData: (Int) -> Unit,
     private val onWidePageDetected: (Int) -> Unit,
     private val gestureCallbacks: SpreadGestureCallbacks,
-    private val onAnimationBound: () -> Unit = {}
+    private val onAnimationBound: () -> Unit = {},
+    private val shouldDeferNotifications: () -> Boolean = { false }
 ) : RecyclerView.Adapter<PagedPageAdapter.SpreadViewHolder>() {
 
     interface SpreadGestureCallbacks {
@@ -107,15 +108,29 @@ class PagedPageAdapter(
     fun setPageWait(index: Int) {
         val current = pageStates.get(index)
         if (current is PageState.Ready) return
+        val alreadyIndeterminateLoading =
+            current == null || current is PageState.Idle ||
+                (current is PageState.Loading && current.percent < 0f)
         pageStates.put(index, PageState.Loading(-1f))
-        notifySpreadContaining(index, PAYLOAD_PROGRESS)
+        if (!alreadyIndeterminateLoading) {
+            notifySpreadContaining(index, PAYLOAD_PROGRESS)
+        }
     }
 
     fun setPagePercent(index: Int, percent: Float) {
         val current = pageStates.get(index)
         if (current is PageState.Ready) return
-        pageStates.put(index, PageState.Loading(percent.coerceIn(0f, 1f)))
-        notifySpreadContaining(index, PAYLOAD_PROGRESS)
+        val clamped = percent.coerceIn(0f, 1f)
+        val newStep = (clamped * 100f).roundToInt()
+        val prevStep = if (current is PageState.Loading && current.percent >= 0f) {
+            (current.percent * 100f).roundToInt()
+        } else {
+            -1
+        }
+        pageStates.put(index, PageState.Loading(clamped))
+        if (newStep != prevStep) {
+            notifySpreadContaining(index, PAYLOAD_PROGRESS)
+        }
     }
 
     fun setPageReady(index: Int, wrapper: ImageWrapper, totalPages: Int) {
@@ -207,10 +222,13 @@ class PagedPageAdapter(
         }
     }
 
+    private fun isUnsafeToNotify(rv: RecyclerView?): Boolean =
+        rv != null && (rv.isComputingLayout || rv.isInLayout || shouldDeferNotifications())
+
     private fun safeNotifyDataSetChanged() {
         val rv = attachedRecyclerView
-        if (rv != null && rv.isComputingLayout) {
-            rv.post {
+        if (isUnsafeToNotify(rv)) {
+            rv?.post {
                 if (attachedRecyclerView === rv) {
                     safeNotifyDataSetChanged()
                 }
@@ -222,9 +240,14 @@ class PagedPageAdapter(
 
     private fun safeNotifyItemChanged(position: Int, payload: Any? = null) {
         val rv = attachedRecyclerView
-        if (rv != null && rv.isComputingLayout) {
-            rv.post {
+        if (isUnsafeToNotify(rv)) {
+            rv?.post {
                 if (attachedRecyclerView === rv && position in 0 until itemCount) {
+                    if (payload === PAYLOAD_PROGRESS) {
+                        val spread = spreads.getOrNull(position)
+                        val anyLoading = spread?.pageIndices()?.any { pageStates.get(it) is PageState.Loading } == true
+                        if (!anyLoading) return@post
+                    }
                     safeNotifyItemChanged(position, payload)
                 }
             }

@@ -50,6 +50,7 @@ import com.hippo.ehviewer.client.parser.GalleryPageApiParser;
 import com.hippo.ehviewer.client.parser.GalleryPageParser;
 import com.hippo.ehviewer.enhancements.network.NetworkRetryPolicy;
 import com.hippo.ehviewer.enhancements.network.QuotaCircuitBreaker;
+import com.hippo.ehviewer.enhancements.reader.GalleryMediaSaver;
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser;
 import com.hippo.ehviewer.gallery.GalleryProvider2;
 import com.hippo.lib.glgallery.GalleryPageView;
@@ -642,7 +643,9 @@ public final class SpiderQueen implements Runnable {
                 } else {
                     // 仍立即入队，保证 cancelRequest 能撤销；同时另派一个 IO 任务，
                     // 本地已有图片时直接把这一页标记完成，不必等被下载任务占满的 worker
-                    mRequestPageQueue.add(index);
+                    if (!mRequestPageQueue.contains(index)) {
+                        mRequestPageQueue.add(index);
+                    }
                     checkLocalFirst = true;
                 }
             }
@@ -1010,15 +1013,11 @@ public final class SpiderQueen implements Runnable {
             return OriginSaveResult.noOrigin();
         }
 
-        String targetImageUrl = pageResult.originImageUrl;
-        if (!TextUtils.isEmpty(pageResult.skipHathKey)) {
-            if (targetImageUrl.contains("?")) {
-                targetImageUrl = targetImageUrl + "&nl=" + pageResult.skipHathKey;
-            } else {
-                targetImageUrl = targetImageUrl + "?nl=" + pageResult.skipHathKey;
-            }
-        }
+        String targetImageUrl = GalleryMediaSaver.appendSkipHathKey(pageResult.originImageUrl, pageResult.skipHathKey);
 
+        // [ENHANCEMENT] Handle 3xx redirect (absolute or relative Location), direct 200 image response,
+        // and HTML error responses (Insufficient GP / 509 / Login required) reliably.
+        Response directImageResponse = null;
         Call redirectCall = mHttpImageClient.newBuilder()
                 .callTimeout(30, TimeUnit.SECONDS)
                 .build()
@@ -1028,55 +1027,94 @@ public final class SpiderQueen implements Runnable {
         }
         try {
             Response redirectResponse = redirectCall.execute();
-            try {
-                targetImageUrl = redirectResponse.header("location");
-            } finally {
+            int redirectCode = redirectResponse.code();
+            String location = redirectResponse.header("location");
+            if (redirectCode >= 300 && redirectCode < 400 && !TextUtils.isEmpty(location)) {
+                okhttp3.HttpUrl resolved = redirectResponse.request().url().resolve(location);
                 IOUtils.closeQuietly(redirectResponse);
+                targetImageUrl = resolved != null ? resolved.toString() : location;
+            } else if (redirectResponse.isSuccessful() && redirectResponse.body() != null) {
+                MediaType ct = redirectResponse.body().contentType();
+                String ctStr = ct != null ? ct.toString() : null;
+                if (GalleryMediaSaver.isValidOriginImageContentType(ctStr)) {
+                    // Server returned the full-resolution image directly without 302 redirect!
+                    directImageResponse = redirectResponse;
+                } else {
+                    String snippet = "";
+                    try {
+                        snippet = redirectResponse.body().string();
+                    } catch (IOException ignored) {
+                    } finally {
+                        IOUtils.closeQuietly(redirectResponse);
+                    }
+                    return originFailureFromHtml(snippet);
+                }
+            } else {
+                String snippet = "";
+                try {
+                    if (redirectResponse.body() != null) {
+                        snippet = redirectResponse.body().string();
+                    }
+                } catch (IOException ignored) {
+                } finally {
+                    IOUtils.closeQuietly(redirectResponse);
+                }
+                if (!TextUtils.isEmpty(snippet)) {
+                    return originFailureFromHtml(snippet);
+                }
+                return OriginSaveResult.failure(GetText.getString(R.string.error_cant_save_image));
             }
         } catch (IOException | NoSuchElementException e) {
             if (isOriginSaveCancelled(control)) {
                 return OriginSaveResult.cancelled();
             }
             Analytics.recordException(new IOException("原图链接获取失败", e));
-            return OriginSaveResult.failure(GetText.getString(R.string.error_cant_save_image));
+            return OriginSaveResult.failure(GetText.getString(R.string.error_socket));
         } finally {
             if (control != null) {
                 control.unbind(redirectCall);
             }
         }
         if (isOriginSaveCancelled(control)) {
+            IOUtils.closeQuietly(directImageResponse);
             return OriginSaveResult.cancelled();
         }
-        if (targetImageUrl == null) {
+        if (directImageResponse == null && TextUtils.isEmpty(targetImageUrl)) {
             return OriginSaveResult.failure(GetText.getString(R.string.error_cant_save_image));
         }
 
         InputStream is = null;
         OutputStream os = null;
         UniFile dst = null;
-        Response response = null;
-        Call call = newImageDownloadClient()
-                .newCall(new EhRequestBuilder(targetImageUrl, pageUrl).build());
-        if (control != null) {
-            control.bind(call);
+        Response response = directImageResponse;
+        Call call = null;
+        if (response == null) {
+            call = newImageDownloadClient()
+                    .newCall(new EhRequestBuilder(targetImageUrl, pageUrl).build());
+            if (control != null) {
+                control.bind(call);
+            }
         }
         try {
-            response = call.execute();
+            if (response == null) {
+                response = call.execute();
+            }
             ResponseBody responseBody = response.body();
-            String responseUrl = null;
-            if (response.networkResponse() != null) {
-                responseUrl = response.networkResponse().request().url().toString();
-            } else if (response.cacheResponse() != null) {
-                responseUrl = response.cacheResponse().request().url().toString();
-            }
-            if (!targetImageUrl.equals(responseUrl)) {
-                return OriginSaveResult.failure(GetText.getString(R.string.error_cant_save_image));
-            }
             if (response.code() >= 400 || responseBody == null) {
                 return OriginSaveResult.failure(GetText.getString(R.string.error_cant_save_image));
             }
+            MediaType bodyType = responseBody.contentType();
+            String bodyTypeStr = bodyType != null ? bodyType.toString() : null;
+            if (!GalleryMediaSaver.isValidOriginImageContentType(bodyTypeStr)) {
+                String snippet = "";
+                try {
+                    snippet = responseBody.string();
+                } catch (IOException ignored) {
+                }
+                return originFailureFromHtml(snippet);
+            }
 
-            String extension = extensionFromImageType(responseBody.contentType());
+            String extension = extensionFromImageType(bodyType);
             dst = dir.subFile(filename + extension);
             if (dst == null) {
                 return OriginSaveResult.failure(GetText.getString(R.string.error_write_failed));
@@ -1085,7 +1123,7 @@ public final class SpiderQueen implements Runnable {
             long contentLength = responseBody.contentLength();
             is = responseBody.byteStream();
             os = dst.openOutputStream();
-            byte[] data = new byte[1024 * 4];
+            byte[] data = new byte[1024 * 32];
             long receivedSize = 0;
             int bytesRead;
             int lastPercent = -1;
@@ -1115,7 +1153,7 @@ public final class SpiderQueen implements Runnable {
                 return OriginSaveResult.cancelled();
             }
             os.flush();
-            if (contentLength >= 0 && receivedSize < contentLength) {
+            if (receivedSize <= 0 || (contentLength >= 0 && receivedSize < contentLength)) {
                 dst.delete();
                 dst = null;
                 return OriginSaveResult.failure(GetText.getString(R.string.error_socket));
@@ -1130,12 +1168,26 @@ public final class SpiderQueen implements Runnable {
             }
             return OriginSaveResult.failure(GetText.getString(R.string.error_socket));
         } finally {
-            if (control != null) {
+            if (control != null && call != null) {
                 control.unbind(call);
             }
             IOUtils.closeQuietly(is);
             IOUtils.closeQuietly(os);
             IOUtils.closeQuietly(response);
+        }
+    }
+
+    @NonNull
+    private static OriginSaveResult originFailureFromHtml(@Nullable String html) {
+        switch (GalleryMediaSaver.detectOriginHtmlError(html)) {
+            case INSUFFICIENT_GP:
+                return OriginSaveResult.failure("GP不足/Insufficient GP");
+            case QUOTA_509:
+                return OriginSaveResult.failure(GetText.getString(R.string.error_509));
+            case LOGIN_REQUIRED:
+                return OriginSaveResult.failure(GetText.getString(R.string.sign_in_first));
+            default:
+                return OriginSaveResult.failure(GetText.getString(R.string.error_cant_save_image));
         }
     }
 
@@ -1890,24 +1942,23 @@ public final class SpiderQueen implements Runnable {
                 String referer;
                 referer = EhUrl.getPageUrl(gid, index, pToken);
                 if (Settings.getDownloadOriginImage() && !TextUtils.isEmpty(originImageUrl)) {
-                    targetImageUrl = originImageUrl;
-//                    String refNew;
-//                    if (targetImageUrl.contains("?")) {
-//                        refNew = referer + "&nl=" + skipHathKey;
-//                    } else {
-//                        refNew = referer + "?nl=" + skipHathKey;
-//                    }
-                    if (targetImageUrl.contains("?")) {
-                        targetImageUrl = targetImageUrl + "&nl=" + skipHathKey;
-                    } else {
-                        targetImageUrl = targetImageUrl + "?nl=" + skipHathKey;
-                    }
+                    targetImageUrl = GalleryMediaSaver.appendSkipHathKey(originImageUrl, skipHathKey);
 
                     Call call = mHttpImageClient.newBuilder()
                             .callTimeout(30, TimeUnit.SECONDS).build()
                             .newCall(new EhRequestBuilder(targetImageUrl, referer).build());
                     try (Response response = call.execute()) {
-                        targetImageUrl = response.header("location");
+                        String loc = response.header("location");
+                        if (!TextUtils.isEmpty(loc)) {
+                            okhttp3.HttpUrl resolved = response.request().url().resolve(loc);
+                            targetImageUrl = resolved != null ? resolved.toString() : loc;
+                        } else if (response.isSuccessful() && response.body() != null
+                                && GalleryMediaSaver.isValidOriginImageContentType(
+                                response.body().contentType() != null ? response.body().contentType().toString() : null)) {
+                            // Direct 200 image response: keep targetImageUrl as-is
+                        } else {
+                            targetImageUrl = null;
+                        }
                     } catch (IOException | NoSuchElementException e) {
                         error = "GP不足/Insufficient GP";
                         IOException ioException = new IOException("原图链接获取失败", e);

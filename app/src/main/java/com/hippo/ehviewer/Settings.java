@@ -533,7 +533,8 @@ public class Settings {
     }
 
     private static final String KEY_SHOW_GALLERY_PAGES = "show_gallery_pages";
-    private static final boolean DEFAULT_SHOW_GALLERY_PAGES = false;
+    // [ENHANCEMENT] Show total gallery page count in list cards by default
+    private static final boolean DEFAULT_SHOW_GALLERY_PAGES = true;
 
     public static boolean getShowGalleryPages() {
         return getBoolean(KEY_SHOW_GALLERY_PAGES, DEFAULT_SHOW_GALLERY_PAGES);

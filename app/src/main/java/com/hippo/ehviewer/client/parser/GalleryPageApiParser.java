@@ -28,7 +28,8 @@ public class GalleryPageApiParser {
 
     private static final Pattern PATTERN_IMAGE_URL = Pattern.compile("<img[^>]*src=\"([^\"]+)\" style");
     private static final Pattern PATTERN_SKIP_HATH_KEY = Pattern.compile("onclick=\"return nl\\('([^\\)]+)'\\)");
-    private static final Pattern PATTERN_ORIGIN_IMAGE_URL = Pattern.compile("<a href=\"([^\"]+)fullimg([^\"]+)\">");
+    // [ENHANCEMENT] Tolerate additional attributes on fullimg anchor tags
+    private static final Pattern PATTERN_ORIGIN_IMAGE_URL = Pattern.compile("<a[^>]*href=\"([^\"]*fullimg[^\"]*)\"");
     private static final Pattern PATTERN_ORIGIN_IMAGE_URL_NEW = Pattern.compile("<a href=\"#\" onclick=\"prompt\\('Copy the URL below.', '([^\"]+)'\\)");
 
     public static Result parse(String body) throws ParseException {
@@ -64,7 +65,7 @@ public class GalleryPageApiParser {
                 m = PATTERN_ORIGIN_IMAGE_URL.matcher(i7);
             }
             if (m.find()) {
-                result.originImageUrl = StringUtils.unescapeXml(m.group(1)) + "fullimg" + StringUtils.unescapeXml(m.group(2));
+                result.originImageUrl = StringUtils.unescapeXml(StringUtils.trim(m.group(1)));
             }
 
 

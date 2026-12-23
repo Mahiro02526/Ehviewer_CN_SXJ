@@ -65,7 +65,7 @@ class GalleryReaderPreferencesStoreTest {
             failedPages = emptySet(),
             lowMemory = false
         )
-        // With preloadAhead=8 -> maxConcurrentRequests = (8/2 + 1) = 5 pages queued immediately ahead
-        assertEquals(listOf(6, 7, 8, 9, 10), plan.pagesToRequest)
+        // With preloadAhead=8 -> maxConcurrentRequests = 8.coerceIn(4, 6) = 6 pages queued immediately ahead
+        assertEquals(listOf(6, 7, 8, 9, 10, 11), plan.pagesToRequest)
     }
 }

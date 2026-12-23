@@ -177,7 +177,7 @@
         android:title="@string/settings_eh_show_jpn_title" />
 
     <com.hippo.preference.SwitchPreference
-        android:defaultValue="false"
+        android:defaultValue="true"
         android:key="show_gallery_pages"
         android:summary="@string/settings_eh_show_gallery_pages_summary"
         android:title="@string/settings_eh_show_gallery_pages" />

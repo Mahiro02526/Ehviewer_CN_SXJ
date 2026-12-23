@@ -65,19 +65,28 @@ class WebtoonModernReaderHost(
     private val prefetchPlanner = DirectionalPrefetchPlanner(
         prefetchAhead = EnhancementSettings.getReaderPreloadAhead(context),
         prefetchBehind = 1,
-        maxConcurrentRequests = (EnhancementSettings.getReaderPreloadAhead(context) / 2 + 1).coerceIn(3, 6),
+        maxConcurrentRequests = EnhancementSettings.getReaderPreloadAhead(context).coerceIn(4, 6),
         retainRadiusNormal = (EnhancementSettings.getReaderPreloadAhead(context) + 2).coerceAtLeast(5),
         retainRadiusLowMemory = 1
     )
     private val mainLooperGLRoot: MainLooperGLRoot
 
     private val inFlightPages = HashSet<Int>()
+    private val decodingPages = HashSet<Int>()
     private var totalPages: Int = 0
     private var currentIndex: Int = startPage.coerceAtLeast(0)
     private var hasAppliedInitialScroll: Boolean = false
     private var scrollDirection: Int = 1
     private var destroyed: Boolean = false
     private var lastReportedFailedCount: Int = 0
+    private var inRecyclerCallback: Boolean = false
+    private var prefetchScheduled: Boolean = false
+    private val prefetchRunnable = Runnable {
+        prefetchScheduled = false
+        if (!destroyed) {
+            runPrefetchAndEviction(lowMemory = false)
+        }
+    }
 
     init {
         Image.acquireHardwareAnimatedDecoding()
@@ -144,6 +153,7 @@ class WebtoonModernReaderHost(
         }
         recyclerView.layoutManager = layoutManager
         recyclerView.itemAnimator = null
+        recyclerView.setHasFixedSize(true)
         recyclerView.setItemViewCacheSize(4)
 
         adapter = WebtoonPageAdapter(
@@ -154,7 +164,8 @@ class WebtoonModernReaderHost(
                 if (!destroyed) {
                     recyclerView.post { refreshViewportAnimations() }
                 }
-            }
+            },
+            shouldDeferNotifications = { inRecyclerCallback }
         )
         adapter.setPageInterval(initialScrollIntervalPx)
         recyclerView.adapter = adapter
@@ -181,22 +192,34 @@ class WebtoonModernReaderHost(
         recyclerView.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             val newWidth = right - left
             val oldWidth = oldRight - oldLeft
-            if (newWidth > 0 && newWidth != oldWidth) {
-                adapter.setContainerWidth(newWidth)
+            val widthChanged = newWidth > 0 && newWidth != oldWidth
+            // Never notify adapter or run prefetch synchronously inside View.layout() while isInLayout() is true.
+            recyclerView.post {
+                if (destroyed) return@post
+                if (widthChanged) {
+                    adapter.setContainerWidth(newWidth)
+                }
+                refreshViewportAnimations()
+                runPrefetchAndEviction(lowMemory = false)
             }
-            refreshViewportAnimations()
-            runPrefetchAndEviction(lowMemory = false)
         }
 
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy != 0) {
-                    scrollDirection = if (dy > 0) 1 else -1
-                    zoomContainer.onRecyclerScrolled()
+                inRecyclerCallback = true
+                try {
+                    if (dy != 0) {
+                        scrollDirection = if (dy > 0) 1 else -1
+                        zoomContainer.onRecyclerScrolled()
+                    }
+                    updateCurrentVisibleIndex()
+                    refreshViewportAnimations()
+                    // Defer prefetch/eviction out of dispatchOnScrolled() (which RecyclerView also
+                    // invokes inside dispatchLayoutStep3 while mInterceptRequestLayoutDepth > 0).
+                    schedulePrefetchAndEviction()
+                } finally {
+                    inRecyclerCallback = false
                 }
-                updateCurrentVisibleIndex()
-                refreshViewportAnimations()
-                runPrefetchAndEviction(lowMemory = false)
             }
 
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
@@ -205,23 +228,33 @@ class WebtoonModernReaderHost(
                     zoomContainer.onRecyclerScrolled()
                 } else if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                     refreshViewportAnimations()
-                    runPrefetchAndEviction(lowMemory = false)
+                    schedulePrefetchAndEviction()
                 }
             }
         })
 
         recyclerView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
             override fun onChildViewAttachedToWindow(view: View) {
-                val holder = recyclerView.getChildViewHolder(view) as? WebtoonPageAdapter.PageViewHolder
-                holder?.onAttachedToViewport()
-                refreshViewportAnimations()
-                recyclerView.post { refreshViewportAnimations() }
+                inRecyclerCallback = true
+                try {
+                    val holder = recyclerView.getChildViewHolder(view) as? WebtoonPageAdapter.PageViewHolder
+                    holder?.onAttachedToViewport()
+                    refreshViewportAnimations()
+                    recyclerView.post { refreshViewportAnimations() }
+                } finally {
+                    inRecyclerCallback = false
+                }
             }
 
             override fun onChildViewDetachedFromWindow(view: View) {
-                val holder = recyclerView.getChildViewHolder(view) as? WebtoonPageAdapter.PageViewHolder
-                holder?.onDetachedFromViewport()
-                refreshViewportAnimations()
+                inRecyclerCallback = true
+                try {
+                    val holder = recyclerView.getChildViewHolder(view) as? WebtoonPageAdapter.PageViewHolder
+                    holder?.onDetachedFromViewport()
+                    refreshViewportAnimations()
+                } finally {
+                    inRecyclerCallback = false
+                }
             }
         })
 
@@ -263,6 +296,8 @@ class WebtoonModernReaderHost(
     override fun onDestroy() {
         if (destroyed) return
         destroyed = true
+        prefetchScheduled = false
+        recyclerView.removeCallbacks(prefetchRunnable)
         autoScrollController.destroy()
         Image.releaseHardwareAnimatedDecoding()
         animationScheduler.clear()
@@ -270,6 +305,7 @@ class WebtoonModernReaderHost(
             provider.cancelRequest(idx)
         }
         inFlightPages.clear()
+        decodingPages.clear()
         provider.setListener(null)
         provider.setGLRoot(null)
         mainLooperGLRoot.destroy()
@@ -412,11 +448,20 @@ class WebtoonModernReaderHost(
 
     override fun onDataChanged(index: Int) {
         if (destroyed) return
+        // Network download finished (or page invalidated): free the network concurrency slot immediately.
         inFlightPages.remove(index)
-        adapter.clearPageState(index)
-        if (isNearViewport(index)) {
-            requestPageIfNeeded(index)
+        if (adapter.isPageLoaded(index)) {
+            adapter.clearPageState(index)
         }
+        if (isNearViewport(index)) {
+            // Immediately dispatch to SpiderDecoder without wiping loading progress or flashing a rebind.
+            decodingPages.add(index)
+            provider.requestSingle(index)
+        } else {
+            decodingPages.remove(index)
+        }
+        // Immediately refill SpiderWorker queue in parallel with local decoding so workers never stall while idle.
+        runPrefetchAndEviction(lowMemory = false)
     }
 
     override fun onPageWait(index: Int) {
@@ -432,6 +477,7 @@ class WebtoonModernReaderHost(
     override fun onPageSucceed(index: Int, image: ImageWrapper?) {
         if (image == null) return
         inFlightPages.remove(index)
+        decodingPages.remove(index)
         if (destroyed) {
             if (image.obtain()) {
                 image.release()
@@ -440,15 +486,16 @@ class WebtoonModernReaderHost(
         }
         adapter.setPageReady(index, image)
         notifyFailedCountIfChanged()
+        runPrefetchAndEviction(lowMemory = false)
         recyclerView.post {
             refreshViewportAnimations()
-            runPrefetchAndEviction(lowMemory = false)
         }
     }
 
     override fun onPageFailed(index: Int, error: String?) {
         if (destroyed) return
         inFlightPages.remove(index)
+        decodingPages.remove(index)
         val message = error?.takeIf { it.isNotBlank() } ?: context.getString(R.string.error_unknown)
         adapter.setPageError(index, message)
         notifyFailedCountIfChanged()
@@ -501,7 +548,7 @@ class WebtoonModernReaderHost(
 
     private fun requestPageIfNeeded(index: Int) {
         if (destroyed || index !in 0 until totalPages) return
-        if (adapter.isPageLoaded(index) || index in inFlightPages) return
+        if (adapter.isPageLoaded(index) || index in inFlightPages || index in decodingPages) return
         inFlightPages.add(index)
         adapter.setPageWait(index)
         provider.requestSingle(index)
@@ -510,6 +557,7 @@ class WebtoonModernReaderHost(
     private fun retryPage(index: Int) {
         if (destroyed || index !in 0 until totalPages) return
         adapter.clearPageState(index)
+        decodingPages.remove(index)
         inFlightPages.add(index)
         adapter.setPageWait(index)
         provider.removeCache(index)
@@ -525,24 +573,34 @@ class WebtoonModernReaderHost(
         }
     }
 
+    private fun schedulePrefetchAndEviction() {
+        if (destroyed || prefetchScheduled) return
+        prefetchScheduled = true
+        recyclerView.post(prefetchRunnable)
+    }
+
     private fun runPrefetchAndEviction(lowMemory: Boolean) {
         if (destroyed || totalPages <= 0) return
         val first = layoutManager.findFirstVisibleItemPosition()
         val last = layoutManager.findLastVisibleItemPosition()
         if (first == RecyclerView.NO_POSITION || last == RecyclerView.NO_POSITION) return
 
+        val alreadyLoadedOrDecoding = HashSet<Int>(adapter.loadedPageIndices()).apply {
+            addAll(decodingPages)
+        }
         val plan = prefetchPlanner.computePlan(
             totalPages = totalPages,
             firstVisible = first,
             lastVisible = last,
             scrollDirection = scrollDirection,
-            loadedPages = adapter.loadedPageIndices(),
+            loadedPages = alreadyLoadedOrDecoding,
             inFlightPages = inFlightPages,
             failedPages = adapter.failedPageIndices(),
             lowMemory = lowMemory
         )
 
         if (plan.pagesToEvict.isNotEmpty()) {
+            decodingPages.removeAll(plan.pagesToEvict.toSet())
             adapter.evictPages(plan.pagesToEvict)
         }
         for (cancelIdx in plan.pagesToCancel) {
@@ -601,7 +659,8 @@ class WebtoonModernReaderHost(
         val first = layoutManager.findFirstVisibleItemPosition()
         val last = layoutManager.findLastVisibleItemPosition()
         if (first == RecyclerView.NO_POSITION || last == RecyclerView.NO_POSITION) return true
-        return index in (first - 2)..(last + 3)
+        val ahead = prefetchPlanner.currentPreloadAhead().coerceAtLeast(3)
+        return index in (first - 2)..(last + ahead + 1)
     }
 
     private fun findPageIndexAt(x: Float, y: Float): Int {

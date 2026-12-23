@@ -75,6 +75,7 @@ import com.hippo.ehviewer.Settings;
 // [ENHANCEMENT] Pluggable Modern Reader seam (Vertical + Paged LTR/RTL/Dual-Page + HUD Jump + Bookmarks/Per-Gallery Prefs)
 import com.hippo.ehviewer.enhancements.EnhancementSettings;
 import com.hippo.ehviewer.enhancements.download.FolderSyncMetadataParser;
+import com.hippo.ehviewer.enhancements.reader.GalleryMediaSaver;
 import com.hippo.ehviewer.enhancements.reader.GalleryReaderPreferencesStore;
 import com.hippo.ehviewer.enhancements.reader.LegacyGlReaderHost;
 import com.hippo.ehviewer.enhancements.reader.PagedModernReaderHost;
@@ -1414,7 +1415,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         IoThreadPoolExecutor.Companion.getInstance().execute(() -> {
             control.attachWorker(Thread.currentThread());
             try {
-                File dir = pickLocation ? getCacheDir() : AppConfig.getExternalImageDir();
+                // [ENHANCEMENT] Always stage original image into cacheDir first so public MediaStore publish
+                // (Pictures/KomaFlow) works on Android 10-15 without requiring All Files Access.
+                File dir = getCacheDir();
                 if (dir == null) {
                     SimpleHandler.getInstance().post(() -> {
                         hideOriginSaveLoading();
@@ -1428,6 +1431,30 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                         (percent, lengthKnown) -> SimpleHandler.getInstance().post(() ->
                                 updateOriginSaveProgress(percent, lengthKnown)),
                         control);
+                if (!pickLocation && result.file != null && !result.cancelled && !result.noOrigin) {
+                    String savedName = result.file.getName();
+                    GalleryMediaSaver.SavedMediaResult saved = GalleryMediaSaver.saveFileToPublicGallery(
+                            GalleryActivity.this,
+                            result.file,
+                            savedName != null ? savedName : (filename + ".jpg")
+                    );
+                    result.file.delete();
+                    SimpleHandler.getInstance().post(() -> {
+                        hideOriginSaveLoading();
+                        mOriginSaveControl = null;
+                        if (isFinishing()) {
+                            return;
+                        }
+                        if (saved.getSuccess() && saved.getDisplayPath() != null) {
+                            Toast.makeText(GalleryActivity.this,
+                                    getString(R.string.image_saved, saved.getDisplayPath()),
+                                    Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toast.makeText(GalleryActivity.this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    return;
+                }
                 SimpleHandler.getInstance().post(() -> deliverOriginSave(page, pickLocation, result));
             } finally {
                 Thread.interrupted();
@@ -1522,7 +1549,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mCacheFileName = savedName;
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("image/*");
+            intent.setType(GalleryMediaSaver.resolveMimeType(savedName));
             intent.putExtra(Intent.EXTRA_TITLE, savedName);
             try {
                 startActivityForResult(intent, WRITE_REQUEST_CODE);
@@ -1541,21 +1568,48 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             return;
         }
 
-        File dir = AppConfig.getExternalImageDir();
-        if (null == dir) {
-            Toast.makeText(this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        UniFile file;
-        if (null == (file = mGalleryProvider.save(page, UniFile.fromFile(dir), mGalleryProvider.getImageFilename(page)))) {
-            Toast.makeText(this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        Toast.makeText(this, getString(R.string.image_saved, file.getUri()), Toast.LENGTH_SHORT).show();
-
-        // Sync media store
-        sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, file.getUri()));
+        // [ENHANCEMENT] Save directly into public Pictures/KomaFlow via MediaStore on Android 10-15
+        // so saved images immediately appear in the system Gallery/Photos app with zero permissions.
+        final GalleryProvider2 provider = mGalleryProvider;
+        final String baseName = provider.getImageFilename(page);
+        IoThreadPoolExecutor.Companion.getInstance().execute(() -> {
+            File stageDir = getCacheDir();
+            if (stageDir == null) {
+                SimpleHandler.getInstance().post(() -> {
+                    if (!isFinishing()) {
+                        Toast.makeText(GalleryActivity.this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return;
+            }
+            UniFile staged = provider.save(page, UniFile.fromFile(stageDir), baseName + "-save");
+            if (staged == null) {
+                SimpleHandler.getInstance().post(() -> {
+                    if (!isFinishing()) {
+                        Toast.makeText(GalleryActivity.this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return;
+            }
+            String ext = staged.getName() != null && staged.getName().contains(".")
+                    ? staged.getName().substring(staged.getName().lastIndexOf('.'))
+                    : ".jpg";
+            GalleryMediaSaver.SavedMediaResult saved = GalleryMediaSaver.saveFileToPublicGallery(
+                    GalleryActivity.this, staged, baseName + ext);
+            staged.delete();
+            SimpleHandler.getInstance().post(() -> {
+                if (isFinishing()) {
+                    return;
+                }
+                if (saved.getSuccess() && saved.getDisplayPath() != null) {
+                    Toast.makeText(GalleryActivity.this,
+                            getString(R.string.image_saved, saved.getDisplayPath()),
+                            Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(GalleryActivity.this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
     }
 
     private void saveImageTo(int page) {
@@ -1576,7 +1630,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mCacheFileName = filename;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("image/*");
+        intent.setType(GalleryMediaSaver.resolveMimeType(filename));
         intent.putExtra(Intent.EXTRA_TITLE, filename);
         try {
             startActivityForResult(intent, WRITE_REQUEST_CODE);
@@ -1602,10 +1656,15 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                 OutputStream os = null;
                 ContentResolver resolver = getContentResolver();
 
+                boolean copied = false;
                 try {
                     is = new FileInputStream(cacheFile);
                     os = resolver.openOutputStream(uri);
-                    IOUtils.copy(is, os);
+                    if (os != null) {
+                        IOUtils.copy(is, os);
+                        os.flush();
+                        copied = true;
+                    }
                 } catch (IOException e) {
                     e.printStackTrace();
                 } finally {
@@ -1615,9 +1674,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
                 cacheFile.delete();
 
-                Toast.makeText(this, getString(R.string.image_saved, uri.getPath()), Toast.LENGTH_SHORT).show();
-                // Sync media store
-                sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, uri));
+                if (copied) {
+                    Toast.makeText(this, getString(R.string.image_saved, uri.getPath()), Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show();
+                }
             }
         }
     }
@@ -1679,7 +1740,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         itemList.add(getString(R.string.page_menu_share));
         itemList.add(getString(R.string.page_menu_save));
         itemList.add(getString(R.string.page_menu_save_to));
-        if (mGalleryProvider instanceof EhGalleryProvider && Settings.isLogin()) {
+        boolean signedIn = Settings.isLogin() || com.hippo.ehviewer.EhApplication.getEhCookieStore(this).hasSignedIn();
+        if (mGalleryProvider instanceof EhGalleryProvider && signedIn) {
             itemList.add(getString(R.string.page_menu_save_origin));
             itemList.add(getString(R.string.page_menu_save_origin_to));
         }

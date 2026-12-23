@@ -100,8 +100,24 @@ class DrawableAnimationHandle(
         }
 
         val desiredPlayCount = playCountProvider()
-        if (completedInCurrentVisit && desiredPlayCount == appliedPlayCount && desiredPlayCount > GifRepeatPolicy.PLAY_INFINITE) {
-            // Already finished its requested N plays during this viewport visit.
+        val playCountChanged = appliedPlayCount != desiredPlayCount
+
+        // Guard against RenderThread -> MainLooper race: if a finite-play GIF was started in this
+        // viewport visit and isRunning already flipped to false before onAnimationEnd arrived,
+        // treat it as completed rather than restarting it!
+        if (!playCountChanged && desiredPlayCount > GifRepeatPolicy.PLAY_INFINITE) {
+            if (completedInCurrentVisit) {
+                return
+            }
+            if (runningWhileAttached && !animatable.isRunning) {
+                completedInCurrentVisit = true
+                runningWhileAttached = false
+                return
+            }
+        }
+
+        // Fast-path: already running on the attached view with the exact desired playback count.
+        if (!playCountChanged && runningWhileAttached && animatable.isRunning) {
             return
         }
 
@@ -126,20 +142,17 @@ class DrawableAnimationHandle(
                 animatable.repeatCount = androidRepeat
             }
         }
-        val playCountChanged = appliedPlayCount != desiredPlayCount
         appliedPlayCount = desiredPlayCount
 
-        if (!runningWhileAttached || !animatable.isRunning || playCountChanged) {
-            // Force a clean stop -> start cycle when re-entering the viewport or changing count
-            // so RenderThread always resumes pumping frames from frame 0.
-            if (animatable.isRunning) {
-                stopAnimatableProgrammatically()
-            }
-            completedInCurrentVisit = false
-            animatable.start()
-            runningWhileAttached = true
-            view?.invalidate()
+        // Force a clean stop -> start cycle when entering the viewport or changing play count
+        // so RenderThread always resumes pumping frames from frame 0.
+        if (animatable.isRunning) {
+            stopAnimatableProgrammatically()
         }
+        completedInCurrentVisit = false
+        animatable.start()
+        runningWhileAttached = true
+        view?.invalidate()
     }
 
     override fun stop() {

@@ -57,7 +57,7 @@ class PagedModernReaderHost(
     private val prefetchPlanner = DirectionalPrefetchPlanner(
         prefetchAhead = EnhancementSettings.getReaderPreloadAhead(context),
         prefetchBehind = 1,
-        maxConcurrentRequests = (EnhancementSettings.getReaderPreloadAhead(context) / 2 + 1).coerceIn(3, 6),
+        maxConcurrentRequests = EnhancementSettings.getReaderPreloadAhead(context).coerceIn(4, 6),
         retainRadiusNormal = (EnhancementSettings.getReaderPreloadAhead(context) + 2).coerceAtLeast(6),
         retainRadiusLowMemory = 2
     )
@@ -65,11 +65,20 @@ class PagedModernReaderHost(
     private val mainLooperGLRoot: MainLooperGLRoot
 
     private val inFlightPages = HashSet<Int>()
+    private val decodingPages = HashSet<Int>()
     private var totalPages: Int = 0
     private var currentIndex: Int = startPage.coerceAtLeast(0)
     private var hasAppliedInitialScroll: Boolean = false
     private var scrollDirection: Int = 1
     private var destroyed: Boolean = false
+    private var inRecyclerCallback: Boolean = false
+    private var prefetchScheduled: Boolean = false
+    private val prefetchRunnable = Runnable {
+        prefetchScheduled = false
+        if (!destroyed) {
+            runPrefetchAndEviction(lowMemory = false)
+        }
+    }
 
     private val isRtl: Boolean
         get() = currentLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT
@@ -104,6 +113,7 @@ class PagedModernReaderHost(
         }
         recyclerView.layoutManager = layoutManager
         recyclerView.itemAnimator = null
+        recyclerView.setHasFixedSize(true)
         recyclerView.setItemViewCacheSize(2)
         snapHelper.attachToRecyclerView(recyclerView)
 
@@ -125,7 +135,8 @@ class PagedModernReaderHost(
                 if (!destroyed) {
                     recyclerView.post { refreshViewportAnimations() }
                 }
-            }
+            },
+            shouldDeferNotifications = { inRecyclerCallback }
         ).apply {
             isRtl = this@PagedModernReaderHost.isRtl
             dualPageEnabled = this@PagedModernReaderHost.dualPageEnabled
@@ -135,16 +146,21 @@ class PagedModernReaderHost(
 
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dx != 0) {
-                    val forwardDelta = if (isRtl) -dx else dx
-                    scrollDirection = if (forwardDelta > 0) 1 else -1
-                    for (i in 0 until rv.childCount) {
-                        val child = rv.getChildAt(i) ?: continue
-                        val holder = rv.getChildViewHolder(child) as? PagedPageAdapter.SpreadViewHolder
-                        holder?.zoomContainer?.onParentScrolled()
+                inRecyclerCallback = true
+                try {
+                    if (dx != 0) {
+                        val forwardDelta = if (isRtl) -dx else dx
+                        scrollDirection = if (forwardDelta > 0) 1 else -1
+                        for (i in 0 until rv.childCount) {
+                            val child = rv.getChildAt(i) ?: continue
+                            val holder = rv.getChildViewHolder(child) as? PagedPageAdapter.SpreadViewHolder
+                            holder?.zoomContainer?.onParentScrolled()
+                        }
                     }
+                    refreshViewportAnimations()
+                } finally {
+                    inRecyclerCallback = false
                 }
-                refreshViewportAnimations()
             }
 
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
@@ -157,28 +173,42 @@ class PagedModernReaderHost(
                 } else if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                     updateSnappedSpreadIndex()
                     refreshViewportAnimations()
-                    runPrefetchAndEviction(lowMemory = false)
+                    schedulePrefetchAndEviction()
                 }
             }
         })
 
         recyclerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            refreshViewportAnimations()
-            runPrefetchAndEviction(lowMemory = false)
+            // Defer out of View.layout() while isInLayout() is true so RecyclerView pending updates stay clean.
+            recyclerView.post {
+                if (destroyed) return@post
+                refreshViewportAnimations()
+                runPrefetchAndEviction(lowMemory = false)
+            }
         }
 
         recyclerView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
             override fun onChildViewAttachedToWindow(view: View) {
-                val holder = recyclerView.getChildViewHolder(view) as? PagedPageAdapter.SpreadViewHolder
-                holder?.onAttachedToViewport()
-                refreshViewportAnimations()
-                recyclerView.post { refreshViewportAnimations() }
+                inRecyclerCallback = true
+                try {
+                    val holder = recyclerView.getChildViewHolder(view) as? PagedPageAdapter.SpreadViewHolder
+                    holder?.onAttachedToViewport()
+                    refreshViewportAnimations()
+                    recyclerView.post { refreshViewportAnimations() }
+                } finally {
+                    inRecyclerCallback = false
+                }
             }
 
             override fun onChildViewDetachedFromWindow(view: View) {
-                val holder = recyclerView.getChildViewHolder(view) as? PagedPageAdapter.SpreadViewHolder
-                holder?.onDetachedFromViewport()
-                refreshViewportAnimations()
+                inRecyclerCallback = true
+                try {
+                    val holder = recyclerView.getChildViewHolder(view) as? PagedPageAdapter.SpreadViewHolder
+                    holder?.onDetachedFromViewport()
+                    refreshViewportAnimations()
+                } finally {
+                    inRecyclerCallback = false
+                }
             }
         })
 
@@ -216,12 +246,15 @@ class PagedModernReaderHost(
     override fun onDestroy() {
         if (destroyed) return
         destroyed = true
+        prefetchScheduled = false
+        recyclerView.removeCallbacks(prefetchRunnable)
         Image.releaseHardwareAnimatedDecoding()
         animationScheduler.clear()
         for (idx in inFlightPages.toList()) {
             provider.cancelRequest(idx)
         }
         inFlightPages.clear()
+        decodingPages.clear()
         provider.setListener(null)
         provider.setGLRoot(null)
         mainLooperGLRoot.destroy()
@@ -371,10 +404,16 @@ class PagedModernReaderHost(
     override fun onDataChanged(index: Int) {
         if (destroyed) return
         inFlightPages.remove(index)
-        adapter.clearPageState(index)
-        if (isNearCurrentPage(index)) {
-            requestPageIfNeeded(index)
+        if (adapter.isPageLoaded(index)) {
+            adapter.clearPageState(index)
         }
+        if (isNearCurrentPage(index)) {
+            decodingPages.add(index)
+            provider.requestSingle(index)
+        } else {
+            decodingPages.remove(index)
+        }
+        runPrefetchAndEviction(lowMemory = false)
     }
 
     override fun onPageWait(index: Int) {
@@ -390,21 +429,23 @@ class PagedModernReaderHost(
     override fun onPageSucceed(index: Int, image: ImageWrapper?) {
         if (image == null) return
         inFlightPages.remove(index)
+        decodingPages.remove(index)
         if (destroyed) {
             if (image.obtain()) image.release()
             return
         }
         adapter.setPageReady(index, image, totalPages)
         notifyFailedCountIfChanged()
+        runPrefetchAndEviction(lowMemory = false)
         recyclerView.post {
             refreshViewportAnimations()
-            runPrefetchAndEviction(lowMemory = false)
         }
     }
 
     override fun onPageFailed(index: Int, error: String?) {
         if (destroyed) return
         inFlightPages.remove(index)
+        decodingPages.remove(index)
         val message = error?.takeIf { it.isNotBlank() } ?: context.getString(R.string.error_unknown)
         adapter.setPageError(index, message)
         notifyFailedCountIfChanged()
@@ -519,7 +560,7 @@ class PagedModernReaderHost(
 
     private fun requestPageIfNeeded(index: Int) {
         if (destroyed || index !in 0 until totalPages) return
-        if (adapter.isPageLoaded(index) || index in inFlightPages) return
+        if (adapter.isPageLoaded(index) || index in inFlightPages || index in decodingPages) return
         inFlightPages.add(index)
         adapter.setPageWait(index)
         provider.requestSingle(index)
@@ -528,6 +569,7 @@ class PagedModernReaderHost(
     private fun retryPage(index: Int) {
         if (destroyed || index !in 0 until totalPages) return
         adapter.clearPageState(index)
+        decodingPages.remove(index)
         inFlightPages.add(index)
         adapter.setPageWait(index)
         provider.removeCache(index)
@@ -541,6 +583,12 @@ class PagedModernReaderHost(
             lastReportedFailedCount = count
             callbacks.onFailedPagesCountChanged(count)
         }
+    }
+
+    private fun schedulePrefetchAndEviction() {
+        if (destroyed || prefetchScheduled) return
+        prefetchScheduled = true
+        recyclerView.post(prefetchRunnable)
     }
 
     private fun runPrefetchAndEviction(lowMemory: Boolean) {
@@ -560,18 +608,22 @@ class PagedModernReaderHost(
         }
         if (minPage > maxPage) return
 
+        val alreadyLoadedOrDecoding = HashSet<Int>(adapter.loadedPageIndices()).apply {
+            addAll(decodingPages)
+        }
         val plan = prefetchPlanner.computePlan(
             totalPages = totalPages,
             firstVisible = minPage,
             lastVisible = maxPage,
             scrollDirection = scrollDirection,
-            loadedPages = adapter.loadedPageIndices(),
+            loadedPages = alreadyLoadedOrDecoding,
             inFlightPages = inFlightPages,
             failedPages = adapter.failedPageIndices(),
             lowMemory = lowMemory
         )
 
         if (plan.pagesToEvict.isNotEmpty()) {
+            decodingPages.removeAll(plan.pagesToEvict.toSet())
             adapter.evictPages(plan.pagesToEvict)
         }
         for (cancelIdx in plan.pagesToCancel) {
@@ -602,6 +654,8 @@ class PagedModernReaderHost(
         )
     }
 
-    private fun isNearCurrentPage(index: Int): Boolean =
-        index in (currentIndex - 2)..(currentIndex + 3)
+    private fun isNearCurrentPage(index: Int): Boolean {
+        val ahead = prefetchPlanner.currentPreloadAhead().coerceAtLeast(3)
+        return index in (currentIndex - 2)..(currentIndex + ahead + 2)
+    }
 }

@@ -6,7 +6,7 @@
     <string name="enh_reader_modern_webtoon_engine">Modern multi-GIF reader (all modes)</string>
     <string name="enh_reader_dual_page_mode">Dual-page spread</string>
     <string name="enh_reader_dual_page_cover_offset">Standalone cover page (dual-page)</string>
-    <string name="enh_reader_max_concurrent_gifs">Max concurrent GIFs: %1$d</string>
+    <string name="enh_reader_max_concurrent_gifs">Max simultaneous GIFs: %1$d</string>
     <string name="enh_reader_jump_title">Jump to Page</string>
     <string name="enh_reader_jump_summary">Current page %1$d of %2$d</string>
 
@@ -142,9 +142,9 @@
     <string name="enh_folder_sync_missing_open_error">Folder or archive was moved or deleted. Run Scan &amp; Sync Folders to refresh.</string>
 
     <!-- Manual GIF Playback Count & Replay -->
-    <string name="enh_reader_gif_playback_count_title">GIF playback count</string>
-    <string name="enh_reader_gif_playback_count_infinite">GIF playback count: Loop forever</string>
-    <string name="enh_reader_gif_playback_count_finite">GIF playback count: %1$d×</string>
+    <string name="enh_reader_gif_playback_count_title">GIF play count (per GIF)</string>
+    <string name="enh_reader_gif_playback_count_infinite">GIF play count: Loop forever</string>
+    <string name="enh_reader_gif_playback_count_finite">GIF play count: %1$d×</string>
     <string name="enh_reader_replay_gif">Replay GIF</string>
     <string-array name="enh_gif_playback_count_entries">
         <item>Loop forever (Default)</item>

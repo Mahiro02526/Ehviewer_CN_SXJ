@@ -150,26 +150,7 @@
             android:text="@string/enh_reader_dual_page_cover_offset"
             android:textColor="?android:attr/textColorPrimary" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/enh_max_gifs_label"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="?android:attr/textColorPrimary" />
-
-            <SeekBar
-                android:id="@+id/enh_max_gifs_seekbar"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:max="7" />
-
-        </LinearLayout>
-
-        <!-- [ENHANCEMENT] Manual GIF playback count control (0 = Infinite, 1..10 = N plays) -->
+        <!-- [ENHANCEMENT] Manual GIF playback count control (0 = Infinite, 1..10 = N plays per GIF) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -186,6 +167,25 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:max="10" />
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/enh_max_gifs_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="?android:attr/textColorPrimary" />
+
+            <SeekBar
+                android:id="@+id/enh_max_gifs_seekbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="7" />
 
         </LinearLayout>
 

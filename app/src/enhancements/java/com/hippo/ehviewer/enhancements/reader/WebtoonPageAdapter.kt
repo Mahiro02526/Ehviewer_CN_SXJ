@@ -33,7 +33,8 @@ class WebtoonPageAdapter(
     private val animationScheduler: ViewportAnimationScheduler<Int>,
     private val onRetryPage: (Int) -> Unit,
     private val onNeedPageData: (Int) -> Unit,
-    private val onAnimationBound: () -> Unit = {}
+    private val onAnimationBound: () -> Unit = {},
+    private val shouldDeferNotifications: () -> Boolean = { false }
 ) : RecyclerView.Adapter<WebtoonPageAdapter.PageViewHolder>() {
 
     companion object {
@@ -72,10 +73,13 @@ class WebtoonPageAdapter(
         super.onDetachedFromRecyclerView(recyclerView)
     }
 
+    private fun isUnsafeToNotify(rv: RecyclerView?): Boolean =
+        rv != null && (rv.isComputingLayout || rv.isInLayout || shouldDeferNotifications())
+
     private fun safeNotifyDataSetChanged() {
         val rv = attachedRecyclerView
-        if (rv != null && rv.isComputingLayout) {
-            rv.post {
+        if (isUnsafeToNotify(rv)) {
+            rv?.post {
                 if (attachedRecyclerView === rv) {
                     safeNotifyDataSetChanged()
                 }
@@ -87,9 +91,12 @@ class WebtoonPageAdapter(
 
     private fun safeNotifyItemChanged(position: Int, payload: Any? = null) {
         val rv = attachedRecyclerView
-        if (rv != null && rv.isComputingLayout) {
-            rv.post {
+        if (isUnsafeToNotify(rv)) {
+            rv?.post {
                 if (attachedRecyclerView === rv && position in 0 until pageCount) {
+                    if (payload === PAYLOAD_PROGRESS && pageStates.get(position) !is PageState.Loading) {
+                        return@post
+                    }
                     safeNotifyItemChanged(position, payload)
                 }
             }
@@ -105,8 +112,8 @@ class WebtoonPageAdapter(
 
     private fun safeNotifyItemRangeChanged(start: Int, count: Int) {
         val rv = attachedRecyclerView
-        if (rv != null && rv.isComputingLayout) {
-            rv.post {
+        if (isUnsafeToNotify(rv)) {
+            rv?.post {
                 if (attachedRecyclerView === rv && pageCount > 0) {
                     safeNotifyItemRangeChanged(0, pageCount)
                 }
@@ -156,16 +163,30 @@ class WebtoonPageAdapter(
         if (index < 0 || index >= pageCount) return
         val current = pageStates.get(index)
         if (current is PageState.Ready) return
+        val alreadyIndeterminateLoading =
+            current == null || current is PageState.Idle ||
+                (current is PageState.Loading && current.percent < 0f)
         pageStates.put(index, PageState.Loading(-1f))
-        safeNotifyItemChanged(index, PAYLOAD_PROGRESS)
+        if (!alreadyIndeterminateLoading) {
+            safeNotifyItemChanged(index, PAYLOAD_PROGRESS)
+        }
     }
 
     fun setPagePercent(index: Int, percent: Float) {
         if (index < 0 || index >= pageCount) return
         val current = pageStates.get(index)
         if (current is PageState.Ready) return
-        pageStates.put(index, PageState.Loading(percent.coerceIn(0f, 1f)))
-        safeNotifyItemChanged(index, PAYLOAD_PROGRESS)
+        val clamped = percent.coerceIn(0f, 1f)
+        val newStep = (clamped * 100f).roundToInt()
+        val prevStep = if (current is PageState.Loading && current.percent >= 0f) {
+            (current.percent * 100f).roundToInt()
+        } else {
+            -1
+        }
+        pageStates.put(index, PageState.Loading(clamped))
+        if (newStep != prevStep) {
+            safeNotifyItemChanged(index, PAYLOAD_PROGRESS)
+        }
     }
 
     fun setPageReady(index: Int, wrapper: ImageWrapper) {
@@ -173,9 +194,8 @@ class WebtoonPageAdapter(
             discardUnowned(wrapper)
             return
         }
-        if (!wrapper.obtain()) {
-            return
-        }
+        val obtained = wrapper.obtain()
+        if (!obtained) return
         releaseStateAt(index)
         if (wrapper.width > 0 && wrapper.height > 0) {
             cachedAspectRatios.put(index, wrapper.height.toFloat() / wrapper.width.toFloat())
@@ -356,10 +376,7 @@ class WebtoonPageAdapter(
             }
 
             when (state) {
-                is PageState.Idle -> {
-                    showLoading(position, -1f)
-                    onNeedPageData(position)
-                }
+                is PageState.Idle -> showLoading(position, -1f)
                 is PageState.Loading -> showLoading(position, state.percent)
                 is PageState.Error -> showError(position, state.message)
                 is PageState.Ready -> showReady(position, state.wrapper)

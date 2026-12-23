@@ -145,4 +145,46 @@ class GifPlaybackCountTest {
         assertTrue(handle.isRunning)
         assertEquals(GifRepeatPolicy.ANDROID_REPEAT_INFINITE, handle.lastAppliedRepeatCount)
     }
+
+    @Test
+    fun drawableAnimationHandle_doesNotRestartWhenAnimatableStopsBeforeCallbackArrives() {
+        var running = false
+        var startCalls = 0
+        val fakeAnimatable = object : android.graphics.drawable.Animatable {
+            override fun start() {
+                running = true
+                startCalls++
+            }
+            override fun stop() {
+                running = false
+            }
+            override fun isRunning(): Boolean = running
+        }
+
+        val handle = DrawableAnimationHandle(
+            animatable = fakeAnimatable,
+            hostView = null,
+            drawable = null,
+            playCountProvider = { 1 }
+        )
+
+        // First entry into viewport -> starts once
+        handle.start()
+        assertTrue(running)
+        assertEquals(1, startCalls)
+
+        // Simulate RenderThread finishing the 1x GIF before onAnimationEnd callback executes
+        running = false
+
+        // Subsequent scroll reconcile calls start() -> MUST NOT restart!
+        handle.start()
+        assertFalse(running)
+        assertEquals(1, startCalls)
+
+        // Leaving viewport (stop) and re-entering (start) -> plays fresh 1x!
+        handle.stop()
+        handle.start()
+        assertTrue(running)
+        assertEquals(2, startCalls)
+    }
 }
