@@ -182,7 +182,8 @@ public final class MainActivity extends StageActivity
         registerLaunchMode(CookieSignInScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
         registerLaunchMode(GetProfileScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
         registerLaunchMode(SelectSiteScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
-        registerLaunchMode(GalleryListScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TOP);
+        // [ENHANCEMENT] Use STANDARD launch mode so Popular/Subscription/search list scenes stack cleanly for Back navigation
+        registerLaunchMode(GalleryListScene.class, SceneFragment.LAUNCH_MODE_STANDARD);
         registerLaunchMode(EhTopListScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TOP);
         registerLaunchMode(QuickSearchScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
         registerLaunchMode(SubscriptionsScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
@@ -936,19 +937,22 @@ public final class MainActivity extends StageActivity
             case R.id.nav_subscription:
                 Bundle nav_subscription = new Bundle();
                 nav_subscription.putString(GalleryListScene.KEY_ACTION, GalleryListScene.ACTION_SUBSCRIPTION);
-                startSceneFirstly(new Announcer(GalleryListScene.class)
+                // [ENHANCEMENT] Push onto scene backstack so Back returns to the previous level
+                startScene(new Announcer(GalleryListScene.class)
                         .setArgs(nav_subscription));
                 break;
             case R.id.nav_whats_hot:
                 Bundle nav_whats_hot = new Bundle();
                 nav_whats_hot.putString(GalleryListScene.KEY_ACTION, GalleryListScene.ACTION_WHATS_HOT);
-                startSceneFirstly(new Announcer(GalleryListScene.class)
+                // [ENHANCEMENT] Push Popular onto scene backstack so Back returns to the previous level
+                startScene(new Announcer(GalleryListScene.class)
                         .setArgs(nav_whats_hot));
                 break;
             case R.id.nav_top_lists:
                 Bundle nav_top_lists = new Bundle();
                 nav_top_lists.putString(EhTopListScene.KEY_ACTION, EhTopListScene.ACTION_TOP_LIST);
-                startSceneFirstly(new Announcer(EhTopListScene.class)
+                // [ENHANCEMENT] Push Top Lists onto scene backstack so Back returns to the previous level
+                startScene(new Announcer(EhTopListScene.class)
                         .setArgs(nav_top_lists));
                 break;
             case R.id.nav_favourite:

@@ -67,12 +67,15 @@ class EhTopListScene : BaseScene() {
         client = EhApplication.getEhClient(ehContext)
     }
 
+    override fun getNavCheckedItem(): Int = R.id.nav_top_lists
+
     override fun onCreateView2(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
         val view = inflater.inflate(R.layout.scene_gallery_top_list, container, false)
+        setNavCheckedItem(R.id.nav_top_lists)
 
         val spinner = view.findViewById<Spinner>(R.id.top_list_spinner)
         spinner.setSelection(0)
