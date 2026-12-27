@@ -20,6 +20,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="end"
+            android:minWidth="0dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
             android:text="@string/enh_nhentai_open_in_browser"
             android:textAllCaps="false"
             android:textColor="@android:color/white"
@@ -31,10 +34,29 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="end"
+            android:minWidth="0dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
             android:text="@string/enh_nhentai_library_btn"
             android:textAllCaps="false"
             android:textColor="@android:color/white"
             android:textSize="12sp" />
+
+        <!-- [ENHANCEMENT] Live connection latency pill opening Network & Latency Monitor -->
+        <TextView
+            android:id="@+id/enh_nh_latency_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/enh_bg_floating_pill"
+            android:gravity="center"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:text="● --ms"
+            android:textColor="@android:color/white"
+            android:textSize="11sp"
+            android:textStyle="bold" />
     </androidx.appcompat.widget.Toolbar>
 
     <!-- Search bar -->

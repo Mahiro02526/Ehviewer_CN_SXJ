@@ -7,6 +7,9 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -35,12 +38,13 @@ import java.util.concurrent.Executors
  * - Keyword & tag search + direct 6-digit gallery ID / URL jump
  * - Visible in-app WebView Cloudflare verification flow when gated
  */
-class NhentaiBrowseActivity : EhActivity() {
+class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
 
     private lateinit var client: NhentaiClient
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private lateinit var latencyPill: TextView
     private lateinit var searchInput: EditText
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var recyclerView: RecyclerView
@@ -98,6 +102,13 @@ class NhentaiBrowseActivity : EhActivity() {
         findViewById<Button>(R.id.enh_nh_toolbar_library).setOnClickListener {
             startActivity(NhentaiLibraryActivity.createIntent(this))
         }
+        latencyPill = findViewById(R.id.enh_nh_latency_pill)
+        latencyPill.setOnClickListener {
+            startActivity(NhentaiNetworkMonitorActivity.createIntent(this))
+        }
+        NhentaiClient.latencyTracker.addListener(this)
+        updateLatencyPill(NhentaiClient.latencyTracker.getSummary())
+        client.prewarmConnections()
 
         searchInput = findViewById(R.id.enh_nh_search_input)
         val searchGo = findViewById<Button>(R.id.enh_nh_search_go)
@@ -130,7 +141,7 @@ class NhentaiBrowseActivity : EhActivity() {
             }
         })
 
-        swipeRefresh.setOnRefreshListener { reloadFromFirstPage() }
+        swipeRefresh.setOnRefreshListener { reloadFromFirstPage(bypassCache = true) }
 
         searchGo.setOnClickListener { submitSearch() }
         searchInput.setOnEditorActionListener { _, actionId, event ->
@@ -183,8 +194,25 @@ class NhentaiBrowseActivity : EhActivity() {
     }
 
     override fun onDestroy() {
+        NhentaiClient.latencyTracker.removeListener(this)
         ioExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    override fun onLatencyUpdated(sample: LatencySample, summary: LatencySummary) {
+        mainHandler.post {
+            if (!isFinishing) {
+                updateLatencyPill(summary)
+            }
+        }
+    }
+
+    private fun updateLatencyPill(summary: LatencySummary) {
+        val dotColor = LatencyColorPalette.forQuality(summary.quality)
+        val msText = if (summary.latestMs > 0L) "${summary.latestMs}ms" else "--ms"
+        val ssb = SpannableStringBuilder("● $msText")
+        ssb.setSpan(ForegroundColorSpan(dotColor), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        latencyPill.text = ssb
     }
 
     private fun updateSortChips() {
@@ -211,13 +239,13 @@ class NhentaiBrowseActivity : EhActivity() {
         imm?.hideSoftInputFromWindow(searchInput.windowToken, 0)
     }
 
-    private fun reloadFromFirstPage() {
+    private fun reloadFromFirstPage(bypassCache: Boolean = false) {
         currentPage = 0
         totalPages = 1
-        loadPage(1, reset = true)
+        loadPage(1, reset = true, bypassCache = bypassCache)
     }
 
-    private fun loadPage(page: Int, reset: Boolean) {
+    private fun loadPage(page: Int, reset: Boolean, bypassCache: Boolean = false) {
         val token = ++requestToken
         isLoading = true
         if (reset) {
@@ -232,7 +260,7 @@ class NhentaiBrowseActivity : EhActivity() {
 
         ioExecutor.execute {
             try {
-                val result = client.fetchList(querySnapshot, sortSnapshot, page)
+                val result = client.fetchList(querySnapshot, sortSnapshot, page, bypassCache = bypassCache)
                 mainHandler.post {
                     if (isFinishing || token != requestToken) return@post
                     isLoading = false

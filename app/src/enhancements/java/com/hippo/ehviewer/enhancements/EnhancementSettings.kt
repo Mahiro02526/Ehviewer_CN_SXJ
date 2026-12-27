@@ -34,6 +34,13 @@ object EnhancementSettings {
     const val KEY_IMAGE_SAVE_LOCATION_URI = "enh_image_save_location_uri"
     const val KEY_IMAGE_SAVE_LOCATION_LABEL = "enh_image_save_location_label"
     const val KEY_NHENTAI_USER_AGENT = "enh_nhentai_user_agent"
+    const val KEY_NHENTAI_PINNED_IMAGE_HOST = "enh_nhentai_pinned_image_host"
+    const val KEY_NHENTAI_PINNED_THUMB_HOST = "enh_nhentai_pinned_thumb_host"
+    const val KEY_NHENTAI_DNS_MODE = "enh_nhentai_dns_mode"
+
+    const val NHENTAI_DNS_SYSTEM = 0
+    const val NHENTAI_DNS_CLOUDFLARE_DOH = 1
+    const val NHENTAI_DNS_GOOGLE_DOH = 2
 
     private const val DEFAULT_MODERN_READER = true
     private const val DEFAULT_MAX_CONCURRENT_GIFS = 4
@@ -309,5 +316,41 @@ object EnhancementSettings {
             editor.putString(KEY_NHENTAI_USER_AGENT, userAgent.trim())
         }
         editor.apply()
+    }
+
+    @JvmStatic
+    fun getNhentaiPinnedImageHost(context: Context): String? =
+        prefs(context).getString(KEY_NHENTAI_PINNED_IMAGE_HOST, null)?.takeIf { it.isNotBlank() }
+
+    @JvmStatic
+    fun setNhentaiPinnedImageHost(context: Context, host: String?) {
+        val editor = prefs(context).edit()
+        if (host.isNullOrBlank()) editor.remove(KEY_NHENTAI_PINNED_IMAGE_HOST)
+        else editor.putString(KEY_NHENTAI_PINNED_IMAGE_HOST, host.trim())
+        editor.apply()
+    }
+
+    @JvmStatic
+    fun getNhentaiPinnedThumbHost(context: Context): String? =
+        prefs(context).getString(KEY_NHENTAI_PINNED_THUMB_HOST, null)?.takeIf { it.isNotBlank() }
+
+    @JvmStatic
+    fun setNhentaiPinnedThumbHost(context: Context, host: String?) {
+        val editor = prefs(context).edit()
+        if (host.isNullOrBlank()) editor.remove(KEY_NHENTAI_PINNED_THUMB_HOST)
+        else editor.putString(KEY_NHENTAI_PINNED_THUMB_HOST, host.trim())
+        editor.apply()
+    }
+
+    @JvmStatic
+    fun getNhentaiDnsMode(context: Context): Int =
+        prefs(context).getInt(KEY_NHENTAI_DNS_MODE, NHENTAI_DNS_CLOUDFLARE_DOH)
+            .coerceIn(NHENTAI_DNS_SYSTEM, NHENTAI_DNS_GOOGLE_DOH)
+
+    @JvmStatic
+    fun setNhentaiDnsMode(context: Context, mode: Int) {
+        prefs(context).edit()
+            .putInt(KEY_NHENTAI_DNS_MODE, mode.coerceIn(NHENTAI_DNS_SYSTEM, NHENTAI_DNS_GOOGLE_DOH))
+            .apply()
     }
 }

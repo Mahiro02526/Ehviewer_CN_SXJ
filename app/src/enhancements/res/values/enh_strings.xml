@@ -222,4 +222,29 @@
     <string name="enh_nhentai_action_cancel_download">Cancel download</string>
     <string name="enh_nhentai_action_delete_download">Delete download &amp; files</string>
     <string name="enh_nhentai_action_remove_entry">Remove from list</string>
+
+    <!-- nhentai Connection Optimizer & Latency Visualizer -->
+    <string name="enh_nhentai_net_title">Connection &amp; Latency</string>
+    <string name="enh_nhentai_net_copy_report">Copy</string>
+    <string name="enh_nhentai_net_report_copied">Diagnostics copied to clipboard</string>
+    <string name="enh_nhentai_net_race_all">Race All Nodes</string>
+    <string name="enh_nhentai_net_racing">Racing…</string>
+    <string name="enh_nhentai_net_live_pulse_off">Live Pulse: Off</string>
+    <string name="enh_nhentai_net_live_pulse_on">Live Pulse: On</string>
+    <string name="enh_nhentai_net_reset">Reset</string>
+    <string name="enh_nhentai_net_reset_done">Caches &amp; CDN routing stats reset</string>
+    <string name="enh_nhentai_net_reuse_format">%1$s  •  %2$d%% warm  •  %3$d%% ok</string>
+    <string name="enh_nhentai_net_sparkline_title">Latency History (Last 40 Requests)</string>
+    <string name="enh_nhentai_net_sparkline_empty">Tap Race All Nodes or Live Pulse to measure</string>
+    <string name="enh_nhentai_net_stats_format">Min %1$dms  •  p50 %2$dms  •  p95 %3$dms  •  Jitter ±%4$dms (%5$d)</string>
+    <string name="enh_nhentai_net_stats_empty">No latency samples recorded yet.</string>
+    <string name="enh_nhentai_net_waterfall_title">Average Phase Breakdown</string>
+    <string name="enh_nhentai_net_phase_legend_format">DNS %1$dms  •  TCP %2$dms  •  TLS %3$dms  •  TTFB %4$dms</string>
+    <string name="enh_nhentai_net_nodes_title">Origin &amp; Multi-CDN Smart Routing</string>
+    <string name="enh_nhentai_net_nodes_hint">Auto-routes to the fastest healthy CDN shard. Tap any CDN node to pin or unpin it.</string>
+    <string name="enh_nhentai_net_pinned_toast">Pinned CDN node: %1$s</string>
+    <string name="enh_nhentai_net_auto_toast">Switched back to Auto Fastest CDN routing</string>
+    <string name="enh_nhentai_net_dns_cloudflare">DNS Resolver: Cloudflare DoH (1.1.1.1) — Tap to switch</string>
+    <string name="enh_nhentai_net_dns_google">DNS Resolver: Google DoH (8.8.8.8) — Tap to switch</string>
+    <string name="enh_nhentai_net_dns_system">DNS Resolver: System DNS — Tap to switch</string>
 </resources>

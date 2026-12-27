@@ -211,6 +211,11 @@
             android:exported="false"
             android:theme="@style/AppTheme.Main" />
         <activity
+            android:name=".enhancements.source.nhentai.NhentaiNetworkMonitorActivity"
+            android:configChanges="screenSize|uiMode"
+            android:exported="false"
+            android:theme="@style/AppTheme.Main" />
+        <activity
             android:name=".ui.ExcludedLanguagesActivity"
             android:configChanges="screenSize|uiMode"
             android:label="@string/excluded_languages"

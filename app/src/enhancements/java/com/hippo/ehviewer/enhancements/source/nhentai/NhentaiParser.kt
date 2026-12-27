@@ -15,20 +15,29 @@ object NhentaiParser {
     const val BASE_URL = "https://nhentai.net"
 
     val IMAGE_CDN_HOSTS = listOf(
-        "i1.nhentai.net",
         "i2.nhentai.net",
         "i3.nhentai.net",
-        "i5.nhentai.net",
-        "i7.nhentai.net"
+        "i4.nhentai.net",
+        "i9.nhentai.net",
+        "i1.nhentai.net"
     )
 
     val THUMB_CDN_HOSTS = listOf(
+        "t2.nhentai.net",
         "t3.nhentai.net",
-        "t5.nhentai.net",
-        "t7.nhentai.net",
-        "t1.nhentai.net",
-        "t2.nhentai.net"
+        "t4.nhentai.net",
+        "t9.nhentai.net",
+        "t1.nhentai.net"
     )
+
+    @JvmStatic
+    fun defaultProbePathForHost(host: String): String {
+        return when {
+            host == "nhentai.net" -> "/favicon.ico"
+            host.startsWith("t") -> "/galleries/0/thumb.jpg"
+            else -> "/galleries/0/1.jpg"
+        }
+    }
 
     private val DIRECT_ID_PATTERN = Pattern.compile(
         "^(?:#|/?g/|https?://(?:www\\.)?nhentai\\.net/g/)?(\\d{1,7})(?:/.*)?$",

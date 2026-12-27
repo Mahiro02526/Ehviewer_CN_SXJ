@@ -222,4 +222,29 @@
     <string name="enh_nhentai_action_cancel_download">取消下载</string>
     <string name="enh_nhentai_action_delete_download">删除下载及文件</string>
     <string name="enh_nhentai_action_remove_entry">从列表移除</string>
+
+    <!-- nhentai Connection Optimizer & Latency Visualizer -->
+    <string name="enh_nhentai_net_title">连接与延迟监控</string>
+    <string name="enh_nhentai_net_copy_report">复制报告</string>
+    <string name="enh_nhentai_net_report_copied">网络诊断报告已复制到剪贴板</string>
+    <string name="enh_nhentai_net_race_all">全节点测速</string>
+    <string name="enh_nhentai_net_racing">测速中…</string>
+    <string name="enh_nhentai_net_live_pulse_off">实时心跳：关</string>
+    <string name="enh_nhentai_net_live_pulse_on">实时心跳：开</string>
+    <string name="enh_nhentai_net_reset">重置</string>
+    <string name="enh_nhentai_net_reset_done">已清空缓存并重置节点路由统计</string>
+    <string name="enh_nhentai_net_reuse_format">%1$s  •  复用 %2$d%%  •  成功 %3$d%%</string>
+    <string name="enh_nhentai_net_sparkline_title">延迟波动曲线（最近 40 次请求）</string>
+    <string name="enh_nhentai_net_sparkline_empty">点击“全节点测速”或开启“实时心跳”开始测量</string>
+    <string name="enh_nhentai_net_stats_format">最小 %1$dms  •  中位 %2$dms  •  p95 %3$dms  •  抖动 ±%4$dms（%5$d次）</string>
+    <string name="enh_nhentai_net_stats_empty">暂无延迟记录。</string>
+    <string name="enh_nhentai_net_waterfall_title">平均连接耗时拆解</string>
+    <string name="enh_nhentai_net_phase_legend_format">DNS %1$dms  •  TCP %2$dms  •  TLS %3$dms  •  TTFB %4$dms</string>
+    <string name="enh_nhentai_net_nodes_title">源站与多 CDN 智能路由</string>
+    <string name="enh_nhentai_net_nodes_hint">默认自动选择最快的健康 CDN 节点，点击任意 CDN 节点可手动锁定或取消。</string>
+    <string name="enh_nhentai_net_pinned_toast">已锁定 CDN 节点：%1$s</string>
+    <string name="enh_nhentai_net_auto_toast">已恢复自动选择最快 CDN 节点</string>
+    <string name="enh_nhentai_net_dns_cloudflare">DNS 解析：Cloudflare DoH (1.1.1.1)（点击切换）</string>
+    <string name="enh_nhentai_net_dns_google">DNS 解析：Google DoH (8.8.8.8)（点击切换）</string>
+    <string name="enh_nhentai_net_dns_system">DNS 解析：系统默认 DNS（点击切换）</string>
 </resources>
