@@ -15,6 +15,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.Toolbar
 import androidx.core.widget.NestedScrollView
@@ -37,9 +38,11 @@ import java.util.concurrent.Executors
  * Launches KomaFlow's Modern Reader ([GalleryActivity] with [GalleryActivity.ACTION_NHENTAI])
  * at page 0 or any tapped preview page, and supports clicking any tag to search nhentai.
  */
-class NhentaiDetailActivity : EhActivity() {
+class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
 
     private lateinit var client: NhentaiClient
+    private lateinit var libraryStore: NhentaiLibraryStore
+    private lateinit var downloadManager: NhentaiDownloadManager
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -49,6 +52,8 @@ class NhentaiDetailActivity : EhActivity() {
     private lateinit var subtitleView: TextView
     private lateinit var metaView: TextView
     private lateinit var readBtn: Button
+    private lateinit var favBtn: Button
+    private lateinit var downloadBtn: Button
     private lateinit var tagsContainer: LinearLayout
     private lateinit var previewsHeader: TextView
     private lateinit var previewsRecycler: RecyclerView
@@ -87,6 +92,9 @@ class NhentaiDetailActivity : EhActivity() {
         }
         lastCloudflareUrl = "${NhentaiParser.BASE_URL}/g/$galleryId/"
         client = NhentaiClient(this)
+        libraryStore = NhentaiLibraryStore.getInstance(this)
+        downloadManager = NhentaiDownloadManager.getInstance(this)
+        downloadManager.addListener(this)
 
         val toolbar = findViewById<Toolbar>(R.id.enh_nh_detail_toolbar)
         setSupportActionBar(toolbar)
@@ -100,6 +108,8 @@ class NhentaiDetailActivity : EhActivity() {
         subtitleView = findViewById(R.id.enh_nh_detail_subtitle)
         metaView = findViewById(R.id.enh_nh_detail_meta)
         readBtn = findViewById(R.id.enh_nh_detail_read_btn)
+        favBtn = findViewById(R.id.enh_nh_detail_fav_btn)
+        downloadBtn = findViewById(R.id.enh_nh_detail_download_btn)
         tagsContainer = findViewById(R.id.enh_nh_detail_tags_container)
         previewsHeader = findViewById(R.id.enh_nh_detail_previews_header)
         previewsRecycler = findViewById(R.id.enh_nh_detail_previews_recycler)
@@ -113,7 +123,32 @@ class NhentaiDetailActivity : EhActivity() {
         val previewCols = if (userCols in 2..5) userCols else 3
         previewsRecycler.layoutManager = GridLayoutManager(this, previewCols)
 
-        readBtn.setOnClickListener { openReaderAt(0) }
+        readBtn.setOnClickListener {
+            val resumePage = libraryStore.getHistoryEntry(galleryId)?.lastPage ?: 0
+            openReaderAt(resumePage)
+        }
+        favBtn.setOnClickListener {
+            val detail = loadedDetail ?: return@setOnClickListener
+            libraryStore.toggleFavorite(detail)
+            refreshActionButtons()
+        }
+        downloadBtn.setOnClickListener {
+            val detail = loadedDetail ?: return@setOnClickListener
+            val existing = downloadManager.getDownload(detail.id)
+            when (existing?.status) {
+                NhentaiDownloadStatus.DOWNLOADING, NhentaiDownloadStatus.QUEUED -> {
+                    downloadManager.cancelDownload(detail.id)
+                }
+                NhentaiDownloadStatus.COMPLETED -> {
+                    openReaderAt(libraryStore.getHistoryEntry(detail.id)?.lastPage ?: 0)
+                }
+                else -> {
+                    downloadManager.enqueueDownload(detail)
+                    Toast.makeText(this, R.string.enh_nhentai_download_started, Toast.LENGTH_SHORT).show()
+                }
+            }
+            refreshActionButtons()
+        }
         verifyBtn.setOnClickListener {
             webViewLauncher.launch(NhentaiWebViewActivity.createIntent(this, lastCloudflareUrl))
         }
@@ -122,9 +157,54 @@ class NhentaiDetailActivity : EhActivity() {
         loadDetail()
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshActionButtons()
+    }
+
     override fun onDestroy() {
+        downloadManager.removeListener(this)
         ioExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    override fun onDownloadUpdated(entry: NhentaiDownloadEntry) {
+        if (entry.id == galleryId) {
+            refreshActionButtons()
+        }
+    }
+
+    override fun onDownloadRemoved(galleryId: Long) {
+        if (galleryId == this.galleryId) {
+            refreshActionButtons()
+        }
+    }
+
+    private fun refreshActionButtons() {
+        val detail = loadedDetail ?: return
+        val hist = libraryStore.getHistoryEntry(detail.id)
+        readBtn.text = if (hist != null && hist.lastPage > 0) {
+            getString(R.string.enh_nhentai_read_continue, hist.lastPage + 1)
+        } else {
+            getString(R.string.enh_nhentai_read)
+        }
+
+        favBtn.text = getString(
+            if (libraryStore.isFavorite(detail.id)) R.string.enh_nhentai_favorite_added
+            else R.string.enh_nhentai_favorite_add
+        )
+
+        val dl = downloadManager.getDownload(detail.id)
+        downloadBtn.text = when (dl?.status) {
+            NhentaiDownloadStatus.COMPLETED -> getString(R.string.enh_nhentai_downloaded_label)
+            NhentaiDownloadStatus.DOWNLOADING -> getString(
+                R.string.enh_nhentai_downloading_progress,
+                dl.downloadedPages,
+                dl.totalPages
+            )
+            NhentaiDownloadStatus.QUEUED -> getString(R.string.enh_nhentai_download_queued)
+            else -> getString(R.string.enh_nhentai_download_btn)
+        }
     }
 
     private fun loadDetail() {
@@ -133,6 +213,7 @@ class NhentaiDetailActivity : EhActivity() {
         loadingView.visibility = View.VISIBLE
 
         ioExecutor.execute {
+            val offlineFallback = downloadManager.loadOfflineDetail(galleryId)
             try {
                 val detail = client.fetchDetail(galleryId)
                 mainHandler.post {
@@ -144,6 +225,10 @@ class NhentaiDetailActivity : EhActivity() {
                 mainHandler.post {
                     if (isFinishing) return@post
                     loadingView.visibility = View.GONE
+                    if (offlineFallback != null) {
+                        bindDetail(offlineFallback)
+                        return@post
+                    }
                     lastCloudflareUrl = cf.targetUrl.ifBlank { "${NhentaiParser.BASE_URL}/g/$galleryId/" }
                     showError(getString(R.string.enh_nhentai_cloudflare_required), showVerify = true)
                 }
@@ -151,6 +236,10 @@ class NhentaiDetailActivity : EhActivity() {
                 mainHandler.post {
                     if (isFinishing) return@post
                     loadingView.visibility = View.GONE
+                    if (offlineFallback != null) {
+                        bindDetail(offlineFallback)
+                        return@post
+                    }
                     showError(e.message ?: getString(R.string.error_unknown), showVerify = true)
                 }
             }
@@ -185,7 +274,13 @@ class NhentaiDetailActivity : EhActivity() {
         }
         metaView.text = metaParts.joinToString("  •  ")
 
-        NhentaiClient.loadThumb(client, coverView, detail.coverUrl)
+        val dl = downloadManager.getDownload(detail.id)
+        if (dl != null) {
+            downloadManager.loadOfflineCoverInto(dl, coverView)
+        } else {
+            NhentaiClient.loadThumb(client, coverView, detail.coverUrl)
+        }
+        refreshActionButtons()
         bindTagGroups(detail.tags)
 
         previewsHeader.text = getString(R.string.enh_nhentai_previews_header, detail.numPages)

@@ -193,4 +193,33 @@
     <string name="enh_nhentai_favorites_count">%1$d favorites</string>
     <string name="enh_nhentai_previews_header">Previews (%1$d)</string>
     <string name="enh_nhentai_open_in_browser">Open in WebView</string>
+
+    <!-- nhentai.net Offline Library (Phase 2) -->
+    <string name="enh_nhentai_library_title">nhentai Library</string>
+    <string name="enh_nhentai_library_btn">Library</string>
+    <string name="enh_nhentai_tab_downloads">Downloads</string>
+    <string name="enh_nhentai_tab_favorites">Favorites</string>
+    <string name="enh_nhentai_tab_history">History</string>
+    <string name="enh_nhentai_favorite_add">Favorite</string>
+    <string name="enh_nhentai_favorite_added">Favorited ★</string>
+    <string name="enh_nhentai_download_btn">Download</string>
+    <string name="enh_nhentai_downloading_progress">Downloading %1$d/%2$d…</string>
+    <string name="enh_nhentai_downloaded_label">Downloaded</string>
+    <string name="enh_nhentai_download_queued">Queued…</string>
+    <string name="enh_nhentai_download_failed">Failed (%1$d/%2$d)</string>
+    <string name="enh_nhentai_download_cancelled">Cancelled</string>
+    <string name="enh_nhentai_download_started">Download started</string>
+    <string name="enh_nhentai_read_continue">Continue (P.%1$d)</string>
+    <string name="enh_nhentai_history_page">Last read: Page %1$d / %2$d</string>
+    <string name="enh_nhentai_empty_downloads">No offline nhentai downloads yet.</string>
+    <string name="enh_nhentai_empty_favorites">No nhentai favorites yet.</string>
+    <string name="enh_nhentai_empty_history">No nhentai reading history yet.</string>
+    <string name="enh_nhentai_clear_history">Clear history</string>
+    <string name="enh_nhentai_clear_history_confirm">Clear all nhentai reading history?</string>
+    <string name="enh_nhentai_action_read_offline">Read offline</string>
+    <string name="enh_nhentai_action_open_detail">Open details</string>
+    <string name="enh_nhentai_action_retry_download">Retry download</string>
+    <string name="enh_nhentai_action_cancel_download">Cancel download</string>
+    <string name="enh_nhentai_action_delete_download">Delete download &amp; files</string>
+    <string name="enh_nhentai_action_remove_entry">Remove from list</string>
 </resources>

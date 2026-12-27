@@ -1,6 +1,8 @@
 package com.hippo.ehviewer.enhancements.source.nhentai
 
 import android.content.Context
+import android.graphics.ImageDecoder
+import android.os.Build
 import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.gallery.GalleryProvider2
@@ -11,6 +13,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -32,6 +35,8 @@ class NhentaiGalleryProvider(
 
     private val appContext: Context = context.applicationContext
     private val client = NhentaiClient(appContext)
+    private val libraryStore = NhentaiLibraryStore.getInstance(appContext)
+    private val downloadManager = NhentaiDownloadManager.getInstance(appContext)
     private val cacheDir: File = File(File(appContext.cacheDir, "nhentai_pages"), detail.id.toString()).apply {
         mkdirs()
     }
@@ -45,6 +50,9 @@ class NhentaiGalleryProvider(
     override fun start() {
         super.start()
         stopped = false
+        if (detail.pages.isNotEmpty()) {
+            libraryStore.recordHistory(detail, lastReadPage)
+        }
         notifyDataChanged()
     }
 
@@ -67,6 +75,7 @@ class NhentaiGalleryProvider(
     override fun putStartPage(page: Int) {
         if (page in detail.pages.indices) {
             lastReadPage = page
+            libraryStore.recordHistory(detail, page)
         }
     }
 
@@ -90,6 +99,20 @@ class NhentaiGalleryProvider(
     }
 
     override fun save(index: Int, file: UniFile): Boolean {
+        val localOffline = downloadManager.findLocalPageUniFile(detail.id, index)
+        if (localOffline != null) {
+            return try {
+                localOffline.openInputStream().use { input ->
+                    file.openOutputStream().use { out ->
+                        input.copyTo(out)
+                        out.flush()
+                    }
+                }
+                true
+            } catch (_: IOException) {
+                false
+            }
+        }
         val cached = ensureCachedPageFile(index) ?: return false
         return try {
             FileInputStream(cached).use { input ->
@@ -109,9 +132,13 @@ class NhentaiGalleryProvider(
     }
 
     override fun save(index: Int, dir: UniFile, filename: String): UniFile? {
-        val cached = ensureCachedPageFile(index) ?: return null
-        val ext = cached.extension.ifBlank {
-            detail.pages.getOrNull(index)?.extension ?: "jpg"
+        val localOffline = downloadManager.findLocalPageUniFile(detail.id, index)
+        val ext = if (localOffline != null) {
+            localOffline.name?.substringAfterLast('.', "")?.ifBlank { null }
+                ?: detail.pages.getOrNull(index)?.extension ?: "jpg"
+        } else {
+            val cached = ensureCachedPageFile(index) ?: return null
+            cached.extension.ifBlank { detail.pages.getOrNull(index)?.extension ?: "jpg" }
         }
         val dest = dir.subFile("$filename.$ext") ?: return null
         return if (save(index, dest)) dest else null
@@ -132,6 +159,22 @@ class NhentaiGalleryProvider(
         notifyPageWait(index)
         val future = executor.submit {
             try {
+                // Offline-first: decode directly from downloaded local gallery folder if present
+                if (!forceRefresh) {
+                    val offlineFile = downloadManager.findLocalPageUniFile(detail.id, index)
+                    if (offlineFile != null) {
+                        val offlineImage = decodeUniFile(offlineFile)
+                        if (stopped || Thread.currentThread().isInterrupted) {
+                            offlineImage?.recycle()
+                            return@submit
+                        }
+                        if (offlineImage != null) {
+                            notifyPageSucceed(index, offlineImage)
+                            return@submit
+                        }
+                    }
+                }
+
                 val file = ensureCachedPageFile(index, reportProgress = true)
                 if (stopped || Thread.currentThread().isInterrupted) return@submit
                 if (file == null || !file.exists() || file.length() <= 0L) {
@@ -164,6 +207,27 @@ class NhentaiGalleryProvider(
             }
         }
         activeTasks[index] = future
+    }
+
+    private fun decodeUniFile(uniFile: UniFile): Image? {
+        return try {
+            uniFile.openInputStream().use { input ->
+                if (input is FileInputStream) {
+                    Image.decode(input, false)
+                } else {
+                    val bytes = input.readBytes()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val src = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+                        Image.decode(ImageDecoder.decodeDrawable(src), false)
+                    } else {
+                        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bmp != null) Image.create(bmp) else null
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun findCachedFile(index: Int): File? {

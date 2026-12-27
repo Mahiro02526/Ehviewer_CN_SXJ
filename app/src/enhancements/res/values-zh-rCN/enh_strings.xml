@@ -193,4 +193,33 @@
     <string name="enh_nhentai_favorites_count">%1$d 收藏</string>
     <string name="enh_nhentai_previews_header">预览（共 %1$d 页）</string>
     <string name="enh_nhentai_open_in_browser">在 WebView 中打开</string>
+
+    <!-- nhentai.net Offline Library (Phase 2) -->
+    <string name="enh_nhentai_library_title">nhentai 本地库</string>
+    <string name="enh_nhentai_library_btn">本地库</string>
+    <string name="enh_nhentai_tab_downloads">离线下载</string>
+    <string name="enh_nhentai_tab_favorites">本地收藏</string>
+    <string name="enh_nhentai_tab_history">阅读历史</string>
+    <string name="enh_nhentai_favorite_add">收藏</string>
+    <string name="enh_nhentai_favorite_added">已收藏 ★</string>
+    <string name="enh_nhentai_download_btn">下载</string>
+    <string name="enh_nhentai_downloading_progress">下载中 %1$d/%2$d…</string>
+    <string name="enh_nhentai_downloaded_label">已下载</string>
+    <string name="enh_nhentai_download_queued">排队中…</string>
+    <string name="enh_nhentai_download_failed">下载失败 (%1$d/%2$d)</string>
+    <string name="enh_nhentai_download_cancelled">已取消</string>
+    <string name="enh_nhentai_download_started">已开始离线下载</string>
+    <string name="enh_nhentai_read_continue">继续阅读（第 %1$d 页）</string>
+    <string name="enh_nhentai_history_page">上次阅读：第 %1$d / %2$d 页</string>
+    <string name="enh_nhentai_empty_downloads">暂无 nhentai 离线下载。</string>
+    <string name="enh_nhentai_empty_favorites">暂无 nhentai 本地收藏。</string>
+    <string name="enh_nhentai_empty_history">暂无 nhentai 阅读历史。</string>
+    <string name="enh_nhentai_clear_history">清空历史</string>
+    <string name="enh_nhentai_clear_history_confirm">确定清空所有 nhentai 阅读历史？</string>
+    <string name="enh_nhentai_action_read_offline">离线阅读</string>
+    <string name="enh_nhentai_action_open_detail">查看详情</string>
+    <string name="enh_nhentai_action_retry_download">重试下载</string>
+    <string name="enh_nhentai_action_cancel_download">取消下载</string>
+    <string name="enh_nhentai_action_delete_download">删除下载及文件</string>
+    <string name="enh_nhentai_action_remove_entry">从列表移除</string>
 </resources>

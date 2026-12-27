@@ -95,6 +95,9 @@ class NhentaiBrowseActivity : EhActivity() {
         findViewById<Button>(R.id.enh_nh_toolbar_verify).setOnClickListener {
             webViewLauncher.launch(NhentaiWebViewActivity.createIntent(this, lastCloudflareUrl))
         }
+        findViewById<Button>(R.id.enh_nh_toolbar_library).setOnClickListener {
+            startActivity(NhentaiLibraryActivity.createIntent(this))
+        }
 
         searchInput = findViewById(R.id.enh_nh_search_input)
         val searchGo = findViewById<Button>(R.id.enh_nh_search_go)
