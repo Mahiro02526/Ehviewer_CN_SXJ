@@ -188,6 +188,23 @@
             android:name=".ui.SettingsActivity"
             android:configChanges="screenSize|uiMode"
             android:theme="@style/AppTheme.Settings" />
+        <!-- [ENHANCEMENT] nhentai.net Phase 1 source activities -->
+        <activity
+            android:name=".enhancements.source.nhentai.NhentaiBrowseActivity"
+            android:configChanges="screenSize|uiMode"
+            android:exported="false"
+            android:theme="@style/AppTheme.Main"
+            android:windowSoftInputMode="stateHidden" />
+        <activity
+            android:name=".enhancements.source.nhentai.NhentaiDetailActivity"
+            android:configChanges="screenSize|uiMode"
+            android:exported="false"
+            android:theme="@style/AppTheme.Main" />
+        <activity
+            android:name=".enhancements.source.nhentai.NhentaiWebViewActivity"
+            android:configChanges="screenSize|uiMode"
+            android:exported="false"
+            android:theme="@style/AppTheme.Main" />
         <activity
             android:name=".ui.ExcludedLanguagesActivity"
             android:configChanges="screenSize|uiMode"

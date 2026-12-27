@@ -7,8 +7,10 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import com.hippo.ehviewer.enhancements.EnhancementSettings
 import com.hippo.unifile.UniFile
 import java.io.IOException
+import java.net.URLDecoder
 import java.util.Locale
 
 /**
@@ -98,7 +100,41 @@ object GalleryMediaSaver {
     }
 
     /**
-     * Copies [sourceFile] into public `Pictures/KomaFlow/<displayName>` using MediaStore on API 29+.
+     * Formats a SAF tree URI or file URI into a clean human-readable folder path.
+     * Example: `content://com.android.externalstorage.documents/tree/primary%3APictures%2FMyManga`
+     * -> `Pictures/MyManga`.
+     */
+    @JvmStatic
+    fun formatTreeUriDisplayPath(uriString: String?): String {
+        if (uriString.isNullOrBlank()) return "Pictures/$PUBLIC_SUBDIR"
+        val decoded = try {
+            URLDecoder.decode(uriString, "UTF-8")
+        } catch (_: Throwable) {
+            uriString
+        }
+        if (decoded.startsWith("file://")) {
+            return decoded.removePrefix("file://").trimEnd('/').ifBlank { "/" }
+        }
+        val treeSegment = decoded.substringAfter("/tree/", "")
+        if (treeSegment.isNotBlank()) {
+            val cleaned = treeSegment.substringBefore("/document/").trimEnd('/')
+            return when {
+                cleaned.startsWith("primary:", ignoreCase = true) ->
+                    cleaned.substringAfter(':').ifBlank { "Internal Storage" }
+                cleaned.contains(':') -> {
+                    val vol = cleaned.substringBefore(':')
+                    val rel = cleaned.substringAfter(':')
+                    if (rel.isBlank()) vol else "$vol/$rel"
+                }
+                else -> cleaned
+            }
+        }
+        return decoded
+    }
+
+    /**
+     * Saves [sourceFile] to the user's configured custom image save directory (if set in Settings),
+     * or otherwise publishes directly to public `Pictures/KomaFlow/<displayName>` via MediaStore on API 29+.
      */
     @JvmStatic
     fun saveFileToPublicGallery(
@@ -107,6 +143,17 @@ object GalleryMediaSaver {
         displayName: String
     ): SavedMediaResult {
         val safeName = displayName.ifBlank { "komaflow_${System.currentTimeMillis()}.jpg" }
+        val customUriStr = try {
+            EnhancementSettings.getImageSaveLocationUri(context)
+        } catch (_: Throwable) {
+            null
+        }
+        if (!customUriStr.isNullOrBlank()) {
+            val customLabel = EnhancementSettings.getImageSaveLocationLabel(context)
+                ?: formatTreeUriDisplayPath(customUriStr)
+            return saveFileToCustomDirectory(context, customUriStr, customLabel, sourceFile, safeName)
+        }
+
         val mimeType = resolveMimeType(safeName)
         val resolver = context.contentResolver
 
@@ -159,5 +206,63 @@ object GalleryMediaSaver {
             displayPath = sourceFile.uri.toString(),
             contentUri = sourceFile.uri
         )
+    }
+
+    private fun saveFileToCustomDirectory(
+        context: Context,
+        dirUriString: String,
+        folderLabel: String,
+        sourceFile: UniFile,
+        safeName: String
+    ): SavedMediaResult {
+        val dirUri = try {
+            Uri.parse(dirUriString)
+        } catch (e: Throwable) {
+            return SavedMediaResult(false, null, null, "Invalid custom image save path")
+        }
+        val targetDir = if ("file".equals(dirUri.scheme, ignoreCase = true)) {
+            UniFile.fromUri(context, dirUri)
+        } else {
+            UniFile.fromTreeUri(context, dirUri) ?: UniFile.fromUri(context, dirUri)
+        }
+        if (targetDir == null || !targetDir.exists() || !targetDir.isDirectory || !targetDir.canWrite()) {
+            return SavedMediaResult(
+                success = false,
+                displayPath = null,
+                contentUri = null,
+                error = "Custom image save folder is unavailable. Please re-select it in Download settings."
+            )
+        }
+        return try {
+            val existing = targetDir.findFile(safeName)
+            val destFile = if (existing != null && existing.isFile) {
+                existing
+            } else {
+                targetDir.createFile(safeName)
+            } ?: return SavedMediaResult(
+                false,
+                null,
+                null,
+                "Unable to create $safeName in custom image save folder"
+            )
+            destFile.openOutputStream().use { out ->
+                sourceFile.openInputStream().use { input ->
+                    val buffer = ByteArray(32 * 1024)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        out.write(buffer, 0, read)
+                    }
+                    out.flush()
+                }
+            }
+            val cleanFolder = folderLabel.trimEnd('/')
+            SavedMediaResult(
+                success = true,
+                displayPath = "$cleanFolder/$safeName",
+                contentUri = destFile.uri
+            )
+        } catch (e: Throwable) {
+            SavedMediaResult(false, null, null, e.message ?: e.javaClass.simpleName)
+        }
     }
 }

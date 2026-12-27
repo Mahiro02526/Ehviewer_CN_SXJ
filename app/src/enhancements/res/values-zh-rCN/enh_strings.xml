@@ -162,4 +162,35 @@
         <item>5</item>
         <item>10</item>
     </string-array>
+
+    <!-- Custom Individual Image Save Path -->
+    <string name="enh_image_save_location_title">单张图片保存路径</string>
+    <string name="enh_image_save_location_default">Pictures/KomaFlow（默认相册）</string>
+    <string name="enh_image_save_location_dialog_msg">当前单张图片保存路径：\n%1$s\n\n对阅读页中的“保存”和“保存原图”均生效。</string>
+    <string name="enh_image_save_location_choose">选择文件夹</string>
+    <string name="enh_image_save_location_reset">恢复默认</string>
+    <string name="enh_image_save_location_reset_done">已恢复默认图片保存路径：Pictures/KomaFlow</string>
+    <string name="enh_image_save_location_invalid">所选文件夹不可写，请重新选择。</string>
+    <string name="enh_image_save_location_updated">单张图片保存路径已设为：%1$s</string>
+
+    <!-- nhentai.net Source (Phase 1) -->
+    <string name="enh_nav_nhentai">nhentai</string>
+    <string name="enh_nhentai_title">nhentai</string>
+    <string name="enh_nhentai_search_hint">搜索关键词、标签或 6 位车牌号…</string>
+    <string name="enh_nhentai_sort_recent">最新</string>
+    <string name="enh_nhentai_sort_popular">总热门</string>
+    <string name="enh_nhentai_sort_popular_week">本周热门</string>
+    <string name="enh_nhentai_sort_popular_today">今日热门</string>
+    <string name="enh_nhentai_verify_webview">前往 WebView 验证</string>
+    <string name="enh_nhentai_webview_title">验证 nhentai.net</string>
+    <string name="enh_nhentai_webview_done">完成</string>
+    <string name="enh_nhentai_webview_hint">如页面出现 Cloudflare 验证，请完成后点击右上角“完成”返回。</string>
+    <string name="enh_nhentai_cloudflare_required">nhentai.net 需要先完成 Cloudflare 验证才能加载内容，请点击下方按钮在 WebView 中完成验证。</string>
+    <string name="enh_nhentai_retry">重试</string>
+    <string name="enh_nhentai_empty">未找到相关画廊。</string>
+    <string name="enh_nhentai_read">开始阅读</string>
+    <string name="enh_nhentai_pages_count">共 %1$d 页</string>
+    <string name="enh_nhentai_favorites_count">%1$d 收藏</string>
+    <string name="enh_nhentai_previews_header">预览（共 %1$d 页）</string>
+    <string name="enh_nhentai_open_in_browser">在 WebView 中打开</string>
 </resources>

@@ -31,6 +31,9 @@ object EnhancementSettings {
     const val KEY_TAP_ZONE_MODE = "enh_tap_zone_mode"
     const val KEY_WEBTOON_AUTOSCROLL_SPEED = "enh_webtoon_autoscroll_speed"
     const val KEY_READER_PRELOAD_AHEAD = "enh_reader_preload_ahead"
+    const val KEY_IMAGE_SAVE_LOCATION_URI = "enh_image_save_location_uri"
+    const val KEY_IMAGE_SAVE_LOCATION_LABEL = "enh_image_save_location_label"
+    const val KEY_NHENTAI_USER_AGENT = "enh_nhentai_user_agent"
 
     private const val DEFAULT_MODERN_READER = true
     private const val DEFAULT_MAX_CONCURRENT_GIFS = 4
@@ -254,5 +257,57 @@ object EnhancementSettings {
         } catch (_: Throwable) {
             // Safe in pure unit tests where Settings singleton may not be initialized
         }
+    }
+
+    /**
+     * Custom SAF tree URI (or file URI) for saving individual images from the reader.
+     * Null/blank means default public Gallery (`Pictures/KomaFlow/` via MediaStore).
+     */
+    @JvmStatic
+    fun getImageSaveLocationUri(context: Context): String? =
+        prefs(context).getString(KEY_IMAGE_SAVE_LOCATION_URI, null)?.takeIf { it.isNotBlank() }
+
+    @JvmStatic
+    fun getImageSaveLocationLabel(context: Context): String? =
+        prefs(context).getString(KEY_IMAGE_SAVE_LOCATION_LABEL, null)?.takeIf { it.isNotBlank() }
+
+    @JvmStatic
+    fun setImageSaveLocation(context: Context, uriString: String?, displayLabel: String?) {
+        val editor = prefs(context).edit()
+        if (uriString.isNullOrBlank()) {
+            editor.remove(KEY_IMAGE_SAVE_LOCATION_URI)
+            editor.remove(KEY_IMAGE_SAVE_LOCATION_LABEL)
+        } else {
+            editor.putString(KEY_IMAGE_SAVE_LOCATION_URI, uriString.trim())
+            if (displayLabel.isNullOrBlank()) {
+                editor.remove(KEY_IMAGE_SAVE_LOCATION_LABEL)
+            } else {
+                editor.putString(KEY_IMAGE_SAVE_LOCATION_LABEL, displayLabel.trim())
+            }
+        }
+        editor.apply()
+    }
+
+    @JvmStatic
+    fun clearImageSaveLocation(context: Context) {
+        setImageSaveLocation(context, null, null)
+    }
+
+    /**
+     * Persisted WebView User-Agent used for nhentai.net so OkHttp matches Cloudflare session cookies.
+     */
+    @JvmStatic
+    fun getNhentaiUserAgent(context: Context): String? =
+        prefs(context).getString(KEY_NHENTAI_USER_AGENT, null)?.takeIf { it.isNotBlank() }
+
+    @JvmStatic
+    fun setNhentaiUserAgent(context: Context, userAgent: String?) {
+        val editor = prefs(context).edit()
+        if (userAgent.isNullOrBlank()) {
+            editor.remove(KEY_NHENTAI_USER_AGENT)
+        } else {
+            editor.putString(KEY_NHENTAI_USER_AGENT, userAgent.trim())
+        }
+        editor.apply()
     }
 }

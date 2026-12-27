@@ -45,6 +45,7 @@ import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.download.DownloadManager;
 import com.hippo.ehviewer.enhancements.download.FolderSyncDialog;
+import com.hippo.ehviewer.enhancements.reader.ImageSaveLocationHelper;
 import com.hippo.ehviewer.ui.CommonOperations;
 import com.hippo.ehviewer.ui.DirPickerActivity;
 import com.hippo.unifile.UniFile;
@@ -74,6 +75,7 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
     private static final String KEY_AWAITING_ALL_FILES_ACCESS = "awaiting_all_files_access";
 
     public static final String KEY_DOWNLOAD_LOCATION = "download_location";
+    public static final String KEY_ENH_IMAGE_SAVE_LOCATION = "enh_image_save_location";
     public static final String KEY_ENH_SCAN_SYNC_FOLDERS = "enh_scan_sync_folders";
     public static final String KEY_EXPORT_DOWNLOAD_ITEMS = "export_download_items";
     public static final String KEY_IMPORT_DOWNLOAD_ITEMS = "import_download_items";
@@ -81,6 +83,8 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
 
     @Nullable
     private Preference mDownloadLocation;
+    @Nullable
+    private Preference mImageSaveLocation;
     private boolean mAwaitingAllFilesAccess;
 
     // [ENHANCEMENT] Custom folder picker launcher for Scan & Sync Folders in Download settings
@@ -90,6 +94,17 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
                 Activity activity = getActivity();
                 if (activity != null) {
                     FolderSyncDialog.handlePickedCustomFolder(activity, result, null);
+                }
+            }
+    );
+
+    // [ENHANCEMENT] Custom folder picker launcher for individual image save path
+    private final ActivityResultLauncher<Intent> mImageSaveLocationPickerLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                Activity activity = getActivity();
+                if (activity != null) {
+                    ImageSaveLocationHelper.handlePickedFolder(activity, result, this::onUpdateImageSaveLocation);
                 }
             }
     );
@@ -145,6 +160,7 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         Preference imageResolution = findPreference(Settings.KEY_IMAGE_RESOLUTION);
         Preference downloadTimeout = findPreference(Settings.KEY_DOWNLOAD_TIMEOUT);
         mDownloadLocation = findPreference(KEY_DOWNLOAD_LOCATION);
+        mImageSaveLocation = findPreference(KEY_ENH_IMAGE_SAVE_LOCATION);
         Preference scanSyncFolders = findPreference(KEY_ENH_SCAN_SYNC_FOLDERS);
         Preference exportDownloadItems = findPreference(KEY_EXPORT_DOWNLOAD_ITEMS);
         Preference importDownloadItems = findPreference(KEY_IMPORT_DOWNLOAD_ITEMS);
@@ -153,6 +169,7 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         Preference imageResolutionPref = findPreference(Settings.KEY_IMAGE_RESOLUTION);
 
         onUpdateDownloadLocation();
+        onUpdateImageSaveLocation();
 
         // Initialize summaries with current settings
         if (downloadThread != null) {
@@ -183,6 +200,9 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         if (mDownloadLocation != null) {
             mDownloadLocation.setOnPreferenceClickListener(this);
         }
+        if (mImageSaveLocation != null) {
+            mImageSaveLocation.setOnPreferenceClickListener(this);
+        }
         if (scanSyncFolders != null) {
             scanSyncFolders.setOnPreferenceClickListener(this);
         }
@@ -201,6 +221,14 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
     public void onDestroy() {
         super.onDestroy();
         mDownloadLocation = null;
+        mImageSaveLocation = null;
+    }
+
+    public void onUpdateImageSaveLocation() {
+        Activity activity = getActivity();
+        if (mImageSaveLocation != null && activity != null) {
+            mImageSaveLocation.setSummary(ImageSaveLocationHelper.getSummary(activity));
+        }
     }
 
     public void onUpdateDownloadLocation() {
@@ -225,6 +253,12 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
                 showDirPickerDialogKK();
             } else {
                 showDirPickerDialogL();
+            }
+            return true;
+        } else if (KEY_ENH_IMAGE_SAVE_LOCATION.equals(key)) {
+            Activity activity = getActivity();
+            if (activity != null) {
+                ImageSaveLocationHelper.showDialog(activity, mImageSaveLocationPickerLauncher, this::onUpdateImageSaveLocation);
             }
             return true;
         } else if (KEY_ENH_SCAN_SYNC_FOLDERS.equals(key)) {

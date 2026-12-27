@@ -84,6 +84,9 @@ import com.hippo.ehviewer.enhancements.reader.ReaderHost;
 import com.hippo.ehviewer.enhancements.reader.ReaderJumpDialog;
 import com.hippo.ehviewer.enhancements.reader.WebtoonModernReaderHost;
 import com.hippo.ehviewer.enhancements.search.ReadProgressBadgeCache;
+import com.hippo.ehviewer.enhancements.source.nhentai.NhentaiGalleryDetail;
+import com.hippo.ehviewer.enhancements.source.nhentai.NhentaiGalleryProvider;
+import com.hippo.ehviewer.enhancements.source.nhentai.NhentaiParser;
 import com.hippo.ehviewer.enhancements.ui.PredictiveBackBridge;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
@@ -137,11 +140,13 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
     public static final String ACTION_DIR = "dir";
     public static final String ACTION_EH = "eh";
+    public static final String ACTION_NHENTAI = "nhentai";
 
     public static final String KEY_ACTION = "action";
     public static final String KEY_FILENAME = "filename";
     public static final String KEY_URI = "uri";
     public static final String KEY_GALLERY_INFO = "gallery_info";
+    public static final String KEY_NHENTAI_DETAIL_JSON = "nhentai_detail_json";
     public static final String DATA_IN_EVENT = "data_in_event";
     public static final String KEY_PAGE = "page";
     public static final String KEY_CURRENT_INDEX = "current_index";
@@ -155,6 +160,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     private String mFilename;
     private Uri mUri;
     private GalleryInfo mGalleryInfo;
+    private String mNhentaiDetailJson;
     private int mPage;
     private String mCacheFileName;
 
@@ -308,6 +314,15 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             if (mGalleryInfo != null) {
                 mGalleryProvider = new EhGalleryProvider(this, mGalleryInfo);
             }
+        } else if (ACTION_NHENTAI.equals(mAction)) {
+            // [ENHANCEMENT] nhentai.net reader provider
+            if (mNhentaiDetailJson != null && !mNhentaiDetailJson.isEmpty()) {
+                try {
+                    NhentaiGalleryDetail detail = NhentaiParser.deserializeDetail(mNhentaiDetailJson);
+                    mGalleryProvider = new NhentaiGalleryProvider(this, detail, Math.max(mPage, 0));
+                } catch (Throwable ignored) {
+                }
+            }
         } else if (Intent.ACTION_VIEW.equals(mAction)) {
             // [ENHANCEMENT] Support zero-copy local-archive: URIs (both filesystem and SAF trees)
             if (FolderSyncMetadataParser.isSyncedLocalArchive(mFilename)) {
@@ -349,6 +364,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mFilename = intent.getStringExtra(KEY_FILENAME);
         mUri = intent.getData();
         mGalleryInfo = intent.getParcelableExtra(KEY_GALLERY_INFO);
+        mNhentaiDetailJson = intent.getStringExtra(KEY_NHENTAI_DETAIL_JSON);
         boolean onEvent = intent.getBooleanExtra(DATA_IN_EVENT, false);
         if (!onEvent) {
             canFinish = true;
@@ -362,6 +378,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mFilename = savedInstanceState.getString(KEY_FILENAME);
         mUri = savedInstanceState.getParcelable(KEY_URI);
         mGalleryInfo = savedInstanceState.getParcelable(KEY_GALLERY_INFO);
+        mNhentaiDetailJson = savedInstanceState.getString(KEY_NHENTAI_DETAIL_JSON);
         mPage = savedInstanceState.getInt(KEY_PAGE, -1);
         mCurrentIndex = savedInstanceState.getInt(KEY_CURRENT_INDEX);
         buildProvider();
@@ -375,6 +392,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         outState.putParcelable(KEY_URI, mUri);
         if (mGalleryInfo != null) {
             outState.putParcelable(KEY_GALLERY_INFO, mGalleryInfo);
+        }
+        if (mNhentaiDetailJson != null) {
+            outState.putString(KEY_NHENTAI_DETAIL_JSON, mNhentaiDetailJson);
         }
         outState.putInt(KEY_PAGE, mPage);
         outState.putInt(KEY_CURRENT_INDEX, mCurrentIndex);
@@ -1450,7 +1470,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                                     getString(R.string.image_saved, saved.getDisplayPath()),
                                     Toast.LENGTH_SHORT).show();
                         } else {
-                            Toast.makeText(GalleryActivity.this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show();
+                            Toast.makeText(GalleryActivity.this,
+                                    saved.getError() != null ? saved.getError() : getString(R.string.error_cant_save_image),
+                                    Toast.LENGTH_LONG).show();
                         }
                     });
                     return;
@@ -1606,7 +1628,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                             getString(R.string.image_saved, saved.getDisplayPath()),
                             Toast.LENGTH_SHORT).show();
                 } else {
-                    Toast.makeText(GalleryActivity.this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(GalleryActivity.this,
+                            saved.getError() != null ? saved.getError() : getString(R.string.error_cant_save_image),
+                            Toast.LENGTH_LONG).show();
                 }
             });
         });

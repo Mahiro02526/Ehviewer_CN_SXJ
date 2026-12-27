@@ -53,6 +53,12 @@
             android:title="@string/downloads"
             android:icon="@drawable/v_download_black_x24"/>
 
+        <!-- [ENHANCEMENT] Secondary source: nhentai.net (Phase 1) -->
+        <item
+            android:id="@+id/nav_nhentai"
+            android:title="@string/enh_nav_nhentai"
+            android:icon="@drawable/v_book_open_x24"/>
+
 <!--        <item-->
 <!--            android:id="@+id/nav_eh_news"-->
 <!--            android:title="@string/news"-->

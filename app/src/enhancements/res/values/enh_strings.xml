@@ -162,4 +162,35 @@
         <item>5</item>
         <item>10</item>
     </string-array>
+
+    <!-- Custom Individual Image Save Path -->
+    <string name="enh_image_save_location_title">Image save location</string>
+    <string name="enh_image_save_location_default">Pictures/KomaFlow (Default Gallery)</string>
+    <string name="enh_image_save_location_dialog_msg">Current path for individual saved images:\n%1$s\n\nApplies to both Save and Save original in the reader.</string>
+    <string name="enh_image_save_location_choose">Choose folder</string>
+    <string name="enh_image_save_location_reset">Reset to default</string>
+    <string name="enh_image_save_location_reset_done">Image save path reset to Pictures/KomaFlow</string>
+    <string name="enh_image_save_location_invalid">Selected folder is not writable. Please pick another folder.</string>
+    <string name="enh_image_save_location_updated">Image save path set to: %1$s</string>
+
+    <!-- nhentai.net Source (Phase 1) -->
+    <string name="enh_nav_nhentai">nhentai</string>
+    <string name="enh_nhentai_title">nhentai</string>
+    <string name="enh_nhentai_search_hint">Search keywords, tags, or 6-digit ID…</string>
+    <string name="enh_nhentai_sort_recent">Recent</string>
+    <string name="enh_nhentai_sort_popular">Popular</string>
+    <string name="enh_nhentai_sort_popular_week">Popular Week</string>
+    <string name="enh_nhentai_sort_popular_today">Popular Today</string>
+    <string name="enh_nhentai_verify_webview">Verify in WebView</string>
+    <string name="enh_nhentai_webview_title">Verify nhentai.net</string>
+    <string name="enh_nhentai_webview_done">Done</string>
+    <string name="enh_nhentai_webview_hint">Complete any Cloudflare check below, then tap Done to continue.</string>
+    <string name="enh_nhentai_cloudflare_required">nhentai.net requires Cloudflare verification before loading. Tap below to complete verification in WebView.</string>
+    <string name="enh_nhentai_retry">Retry</string>
+    <string name="enh_nhentai_empty">No galleries found.</string>
+    <string name="enh_nhentai_read">Read</string>
+    <string name="enh_nhentai_pages_count">%1$d pages</string>
+    <string name="enh_nhentai_favorites_count">%1$d favorites</string>
+    <string name="enh_nhentai_previews_header">Previews (%1$d)</string>
+    <string name="enh_nhentai_open_in_browser">Open in WebView</string>
 </resources>

@@ -23,6 +23,13 @@
         app:allowDividerAbove="true"
         app:iconSpaceReserved="false" />
 
+    <!-- [ENHANCEMENT] Custom save path for individual images saved from the reader -->
+    <Preference
+        android:key="enh_image_save_location"
+        android:title="@string/enh_image_save_location_title"
+        app:allowDividerAbove="true"
+        app:iconSpaceReserved="false" />
+
     <!-- [ENHANCEMENT] Scan & sync local/existing manga folders into Downloads -->
     <Preference
         android:key="enh_scan_sync_folders"

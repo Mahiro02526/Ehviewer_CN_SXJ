@@ -67,6 +67,7 @@ import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 // [ENHANCEMENT] Android 13+ Predictive Back bridge
+import com.hippo.ehviewer.enhancements.source.nhentai.NhentaiBrowseActivity;
 import com.hippo.ehviewer.enhancements.ui.PredictiveBackBridge;
 import com.hippo.ehviewer.callBack.ImageChangeCallBack;
 import com.hippo.ehviewer.client.EhCookieStore;
@@ -963,6 +964,9 @@ public final class MainActivity extends StageActivity
                 break;
             case R.id.nav_downloads:
                 startScene(new Announcer(DownloadsScene.class));
+                break;
+            case R.id.nav_nhentai:
+                startActivity(NhentaiBrowseActivity.createIntent(this, null));
                 break;
             case R.id.nav_settings:
                 Intent intent = new Intent(this, SettingsActivity.class);
