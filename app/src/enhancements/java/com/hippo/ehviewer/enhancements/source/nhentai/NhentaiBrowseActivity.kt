@@ -19,9 +19,12 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.Toolbar
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -33,12 +36,20 @@ import com.hippo.ehviewer.ui.EhActivity
 import java.util.concurrent.Executors
 
 /**
- * Phase 1 nhentai.net Browse & Search screen:
- * - Recent / Popular / Popular Week / Popular Today feeds
+ * nhentai.net Browse & Search screen powered by API v2:
+ * - Metric sort categories: Recent / Popular All-Time / Popular Month / Popular Week /
+ *   Popular Today / Most Favorited (1k+ ♥) / Hall of Fame (5k+ ♥) / Long Reads (50P+)
+ * - Curated example tag combination chips + full recipe picker dialog (tap to search, long-press to append)
  * - Keyword & tag search + direct 6-digit gallery ID / URL jump
- * - Visible in-app WebView Cloudflare verification flow when gated
+ * - Live connection latency pill & visible in-app WebView Cloudflare verification flow
  */
 class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
+
+    private data class TagComboPreset(
+        val label: String,
+        val query: String,
+        val hint: String
+    )
 
     private lateinit var client: NhentaiClient
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -46,6 +57,7 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
 
     private lateinit var latencyPill: TextView
     private lateinit var searchInput: EditText
+    private lateinit var comboRow: LinearLayout
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var recyclerView: RecyclerView
     private lateinit var stateGroup: View
@@ -54,10 +66,7 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
     private lateinit var retryBtn: Button
     private lateinit var loadingView: ProgressBar
 
-    private lateinit var chipRecent: Chip
-    private lateinit var chipPopular: Chip
-    private lateinit var chipPopularWeek: Chip
-    private lateinit var chipPopularToday: Chip
+    private lateinit var sortChipMap: Map<NhentaiSort, Chip>
 
     private val items = ArrayList<NhentaiGallerySummary>()
     private lateinit var adapter: GalleryCardAdapter
@@ -74,7 +83,7 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            reloadFromFirstPage()
+            reloadFromFirstPage(bypassCache = true)
         }
     }
 
@@ -89,6 +98,7 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
         setContentView(R.layout.enh_activity_nhentai_browse)
 
         client = NhentaiClient(this)
+        NhentaiTagTranslator.ensureDatabaseInitialized(this)
 
         val toolbar = findViewById<Toolbar>(R.id.enh_nh_toolbar)
         setSupportActionBar(toolbar)
@@ -112,6 +122,8 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
 
         searchInput = findViewById(R.id.enh_nh_search_input)
         val searchGo = findViewById<Button>(R.id.enh_nh_search_go)
+        val combosBtn = findViewById<Button>(R.id.enh_nh_search_combos_btn)
+        comboRow = findViewById(R.id.enh_nh_combo_row)
         swipeRefresh = findViewById(R.id.enh_nh_swipe)
         recyclerView = findViewById(R.id.enh_nh_recycler)
         stateGroup = findViewById(R.id.enh_nh_state_group)
@@ -120,10 +132,19 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
         retryBtn = findViewById(R.id.enh_nh_retry_btn)
         loadingView = findViewById(R.id.enh_nh_loading)
 
-        chipRecent = findViewById(R.id.enh_nh_chip_recent)
-        chipPopular = findViewById(R.id.enh_nh_chip_popular)
-        chipPopularWeek = findViewById(R.id.enh_nh_chip_popular_week)
-        chipPopularToday = findViewById(R.id.enh_nh_chip_popular_today)
+        sortChipMap = linkedMapOf(
+            NhentaiSort.RECENT to findViewById(R.id.enh_nh_chip_recent),
+            NhentaiSort.POPULAR to findViewById(R.id.enh_nh_chip_popular),
+            NhentaiSort.POPULAR_MONTH to findViewById(R.id.enh_nh_chip_popular_month),
+            NhentaiSort.POPULAR_WEEK to findViewById(R.id.enh_nh_chip_popular_week),
+            NhentaiSort.POPULAR_TODAY to findViewById(R.id.enh_nh_chip_popular_today),
+            NhentaiSort.MOST_FAVORITED to findViewById(R.id.enh_nh_chip_most_favorited),
+            NhentaiSort.HALL_OF_FAME to findViewById(R.id.enh_nh_chip_hall_of_fame),
+            NhentaiSort.LONG_READS to findViewById(R.id.enh_nh_chip_long_reads)
+        )
+
+        populateQuickComboChips()
+        combosBtn.setOnClickListener { showTagCombosDialog() }
 
         val spanCount = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 3 else 2
         val gridLayoutManager = GridLayoutManager(this, spanCount)
@@ -135,7 +156,7 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 if (dy <= 0 || isLoading || currentPage >= totalPages) return
                 val lastVisible = gridLayoutManager.findLastVisibleItemPosition()
-                if (lastVisible >= items.size - 6) {
+                if (lastVisible >= items.size - 8) {
                     loadPage(currentPage + 1, reset = false)
                 }
             }
@@ -164,15 +185,14 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
                 updateSortChips()
             }
         }
-        chipRecent.setOnClickListener { selectSort(NhentaiSort.RECENT) }
-        chipPopular.setOnClickListener { selectSort(NhentaiSort.POPULAR) }
-        chipPopularWeek.setOnClickListener { selectSort(NhentaiSort.POPULAR_WEEK) }
-        chipPopularToday.setOnClickListener { selectSort(NhentaiSort.POPULAR_TODAY) }
+        for ((sort, chip) in sortChipMap) {
+            chip.setOnClickListener { selectSort(sort) }
+        }
 
         verifyBtn.setOnClickListener {
             webViewLauncher.launch(NhentaiWebViewActivity.createIntent(this, lastCloudflareUrl))
         }
-        retryBtn.setOnClickListener { reloadFromFirstPage() }
+        retryBtn.setOnClickListener { reloadFromFirstPage(bypassCache = true) }
 
         val initialQuery = intent.getStringExtra(EXTRA_INITIAL_QUERY)?.trim().orEmpty()
         if (initialQuery.isNotEmpty()) {
@@ -207,6 +227,76 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
         }
     }
 
+    private fun populateQuickComboChips() {
+        comboRow.removeAllViews()
+        val density = resources.displayMetrics.density
+        val label = TextView(this).apply {
+            text = getString(R.string.enh_nhentai_tag_combos_inline_prefix)
+            textSize = 11f
+            setPadding(0, 0, (6 * density).toInt(), 0)
+        }
+        comboRow.addView(label)
+
+        for (preset in QUICK_TAG_COMBOS) {
+            val chip = Chip(this).apply {
+                text = preset.label
+                textSize = 11.5f
+                isCheckable = false
+                chipMinHeight = 30f * density
+                setEnsureMinTouchTargetSize(false)
+                setOnClickListener {
+                    applyTagComboQuery(preset.query, append = false)
+                }
+                setOnLongClickListener {
+                    applyTagComboQuery(preset.query, append = true)
+                    Toast.makeText(
+                        this@NhentaiBrowseActivity,
+                        getString(R.string.enh_nhentai_tag_combo_appended, preset.label),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    true
+                }
+            }
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (6 * density).toInt() }
+            comboRow.addView(chip, lp)
+        }
+    }
+
+    private fun showTagCombosDialog() {
+        val labels = ALL_TAG_COMBOS.map { "${it.label}\n  ${it.query}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.enh_nhentai_tag_combos_dialog_title)
+            .setItems(labels) { _, which ->
+                val preset = ALL_TAG_COMBOS[which]
+                applyTagComboQuery(preset.query, append = false)
+            }
+            .setNeutralButton(R.string.enh_nhentai_search_clear) { _, _ ->
+                searchInput.setText("")
+                currentQuery = ""
+                reloadFromFirstPage()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun applyTagComboQuery(query: String, append: Boolean) {
+        val next = if (append && !searchInput.text.isNullOrBlank()) {
+            "${searchInput.text.toString().trim()} $query"
+        } else {
+            query
+        }
+        searchInput.setText(next)
+        searchInput.setSelection(next.length)
+        currentQuery = next
+        if (!append) {
+            hideKeyboard()
+            reloadFromFirstPage()
+        }
+    }
+
     private fun updateLatencyPill(summary: LatencySummary) {
         val dotColor = LatencyColorPalette.forQuality(summary.quality)
         val msText = if (summary.latestMs > 0L) "${summary.latestMs}ms" else "--ms"
@@ -216,10 +306,9 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
     }
 
     private fun updateSortChips() {
-        chipRecent.isChecked = currentSort == NhentaiSort.RECENT
-        chipPopular.isChecked = currentSort == NhentaiSort.POPULAR
-        chipPopularWeek.isChecked = currentSort == NhentaiSort.POPULAR_WEEK
-        chipPopularToday.isChecked = currentSort == NhentaiSort.POPULAR_TODAY
+        for ((sort, chip) in sortChipMap) {
+            chip.isChecked = currentSort == sort
+        }
     }
 
     private fun submitSearch() {
@@ -345,6 +434,13 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
             } else {
                 holder.pages.visibility = View.GONE
             }
+            val favLabel = NhentaiTagTranslator.formatCompactCount(item.numFavorites)
+            if (favLabel != null) {
+                holder.favs.visibility = View.VISIBLE
+                holder.favs.text = "♥ $favLabel"
+            } else {
+                holder.favs.visibility = View.GONE
+            }
             NhentaiClient.loadThumb(client, holder.thumb, item.thumbUrl)
             holder.itemView.setOnClickListener {
                 startActivity(NhentaiDetailActivity.createIntent(this@NhentaiBrowseActivity, item.id, item.title))
@@ -356,11 +452,29 @@ class NhentaiBrowseActivity : EhActivity(), NetworkLatencyTracker.Listener {
         val thumb: ImageView = itemView.findViewById(R.id.enh_nh_card_thumb)
         val lang: TextView = itemView.findViewById(R.id.enh_nh_card_lang)
         val pages: TextView = itemView.findViewById(R.id.enh_nh_card_pages)
+        val favs: TextView = itemView.findViewById(R.id.enh_nh_card_favs)
         val title: TextView = itemView.findViewById(R.id.enh_nh_card_title)
     }
 
     companion object {
         const val EXTRA_INITIAL_QUERY = "extra_initial_query"
+
+        private val ALL_TAG_COMBOS = listOf(
+            TagComboPreset("中文全彩 · ZH Full Color", "language:chinese \"full color\"", "全彩汉化"),
+            TagComboPreset("中文无修 · ZH Uncensored", "language:chinese uncensored", "无修正中文"),
+            TagComboPreset("中文纯爱 · ZH Vanilla", "language:chinese \"sole female\" \"sole male\" -netorare", "单女主纯爱"),
+            TagComboPreset("高藏中文 (1k+♥)", "language:chinese favorites:>=1000", "高收藏汉化"),
+            TagComboPreset("长篇汉化 (50P+)", "language:chinese pages:>=50", "50页以上长篇"),
+            TagComboPreset("近7天高分中文", "language:chinese uploaded:<7d favorites:>=200", "一周内高藏新作"),
+            TagComboPreset("中文排除重口", "language:chinese -yaoi -guro -scat -netorare", "过滤常见雷点"),
+            TagComboPreset("校园制服 · Schoolgirl", "language:chinese \"schoolgirl uniform\"", "女学生制服"),
+            TagComboPreset("单行本 · Tankoubon", "language:chinese tankoubon", "中文单行本"),
+            TagComboPreset("丝袜/过膝袜 · Stockings", "language:chinese stockings", "长筒袜/丝袜"),
+            TagComboPreset("英文全彩高藏 · EN Color", "language:english \"full color\" favorites:>=1000", "高藏英文全彩"),
+            TagComboPreset("无字版 · Speechless", "language:speechless favorites:>=500", "无文字高藏")
+        )
+
+        private val QUICK_TAG_COMBOS = ALL_TAG_COMBOS.take(7)
 
         @JvmStatic
         fun createIntent(context: Context, initialQuery: String? = null): Intent =

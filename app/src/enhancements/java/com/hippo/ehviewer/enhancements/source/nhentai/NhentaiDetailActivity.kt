@@ -10,18 +10,19 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.Toolbar
 import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.enhancements.EnhancementSettings
@@ -33,10 +34,12 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Phase 1 nhentai.net Gallery Detail & Preview Grid screen.
+ * nhentai.net Gallery Detail, Translated Tag Grid, Reviews & Preview Grid screen.
  *
- * Launches KomaFlow's Modern Reader ([GalleryActivity] with [GalleryActivity.ACTION_NHENTAI])
- * at page 0 or any tapped preview page, and supports clicking any tag to search nhentai.
+ * - Displays ALL tags across every namespace in multi-line wrapping [ChipGroup]s with
+ *   EHWiki / EhTagTranslation Chinese translations (tap to search, long-press for info/exclude).
+ * - Displays Manga Reviews / Comments with avatars, timestamps, expand/collapse, and pagination.
+ * - Launches KomaFlow's Modern Reader ([GalleryActivity] with [GalleryActivity.ACTION_NHENTAI]).
  */
 class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
 
@@ -54,7 +57,13 @@ class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
     private lateinit var readBtn: Button
     private lateinit var favBtn: Button
     private lateinit var downloadBtn: Button
+    private lateinit var tagsHeader: TextView
     private lateinit var tagsContainer: LinearLayout
+    private lateinit var reviewsHeader: TextView
+    private lateinit var reviewsToggleBtn: Button
+    private lateinit var reviewsEmptyView: TextView
+    private lateinit var reviewsContainer: LinearLayout
+    private lateinit var reviewsMoreBtn: Button
     private lateinit var previewsHeader: TextView
     private lateinit var previewsRecycler: RecyclerView
     private lateinit var stateGroup: View
@@ -66,6 +75,13 @@ class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
     private var galleryId: Long = 0L
     private var loadedDetail: NhentaiGalleryDetail? = null
     private var lastCloudflareUrl: String = "${NhentaiParser.BASE_URL}/"
+
+    private val loadedComments = ArrayList<NhentaiComment>()
+    private var totalCommentCount: Int = 0
+    private var commentsExpanded: Boolean = false
+    private var commentsPageLoaded: Int = 1
+    private var commentsTotalPages: Int = 1
+    private var isLoadingComments: Boolean = false
 
     private val webViewLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -95,6 +111,7 @@ class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
         libraryStore = NhentaiLibraryStore.getInstance(this)
         downloadManager = NhentaiDownloadManager.getInstance(this)
         downloadManager.addListener(this)
+        NhentaiTagTranslator.ensureDatabaseInitialized(this)
 
         val toolbar = findViewById<Toolbar>(R.id.enh_nh_detail_toolbar)
         setSupportActionBar(toolbar)
@@ -110,7 +127,13 @@ class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
         readBtn = findViewById(R.id.enh_nh_detail_read_btn)
         favBtn = findViewById(R.id.enh_nh_detail_fav_btn)
         downloadBtn = findViewById(R.id.enh_nh_detail_download_btn)
+        tagsHeader = findViewById(R.id.enh_nh_detail_tags_header)
         tagsContainer = findViewById(R.id.enh_nh_detail_tags_container)
+        reviewsHeader = findViewById(R.id.enh_nh_detail_reviews_header)
+        reviewsToggleBtn = findViewById(R.id.enh_nh_detail_reviews_toggle_btn)
+        reviewsEmptyView = findViewById(R.id.enh_nh_detail_reviews_empty)
+        reviewsContainer = findViewById(R.id.enh_nh_detail_reviews_container)
+        reviewsMoreBtn = findViewById(R.id.enh_nh_detail_reviews_more_btn)
         previewsHeader = findViewById(R.id.enh_nh_detail_previews_header)
         previewsRecycler = findViewById(R.id.enh_nh_detail_previews_recycler)
         stateGroup = findViewById(R.id.enh_nh_detail_state_group)
@@ -148,6 +171,13 @@ class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
                 }
             }
             refreshActionButtons()
+        }
+        reviewsToggleBtn.setOnClickListener {
+            commentsExpanded = !commentsExpanded
+            renderReviewsSection()
+        }
+        reviewsMoreBtn.setOnClickListener {
+            loadMoreReviews()
         }
         verifyBtn.setOnClickListener {
             webViewLauncher.launch(NhentaiWebViewActivity.createIntent(this, lastCloudflareUrl))
@@ -265,7 +295,7 @@ class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
         metaParts.add("#${detail.id}")
         metaParts.add(getString(R.string.enh_nhentai_pages_count, detail.numPages))
         if (detail.numFavorites > 0) {
-            metaParts.add(getString(R.string.enh_nhentai_favorites_count, detail.numFavorites))
+            metaParts.add("♥ ${getString(R.string.enh_nhentai_favorites_count, detail.numFavorites)}")
         }
         if (detail.uploadDateEpochSec > 0L) {
             val formatted = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -283,14 +313,36 @@ class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
         refreshActionButtons()
         bindTagGroups(detail.tags)
 
+        loadedComments.clear()
+        loadedComments.addAll(detail.comments)
+        totalCommentCount = detail.commentCount.coerceAtLeast(detail.comments.size)
+        commentsExpanded = false
+        commentsPageLoaded = if (loadedComments.isNotEmpty()) 1 else 0
+        commentsTotalPages = if (totalCommentCount > loadedComments.size) {
+            ((totalCommentCount + COMMENTS_PAGE_SIZE - 1) / COMMENTS_PAGE_SIZE).coerceAtLeast(2)
+        } else {
+            1
+        }
+        renderReviewsSection()
+
         previewsHeader.text = getString(R.string.enh_nhentai_previews_header, detail.numPages)
         previewsRecycler.adapter = PreviewAdapter(detail)
     }
 
+    /**
+     * Renders ALL tags in every namespace using wrapping [ChipGroup]s with EHWiki Chinese translations.
+     * Tap searches the tag; long-press shows full bilingual tag info + Search / Exclude actions.
+     */
     private fun bindTagGroups(tags: List<NhentaiTag>) {
         tagsContainer.removeAllViews()
-        if (tags.isEmpty()) return
+        if (tags.isEmpty()) {
+            tagsHeader.visibility = View.GONE
+            return
+        }
+        tagsHeader.visibility = View.VISIBLE
+        tagsHeader.text = getString(R.string.enh_nhentai_tags_header, tags.size)
 
+        val density = resources.displayMetrics.density
         val order = listOf("parody", "character", "tag", "artist", "group", "language", "category")
         val grouped = tags.groupBy { it.type }
         val orderedTypes = order.filter { grouped.containsKey(it) } +
@@ -300,40 +352,180 @@ class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
             val groupTags = grouped[type] ?: continue
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, 6, 0, 6)
+                setPadding(0, (6 * density).toInt(), 0, (6 * density).toInt())
             }
             val label = TextView(this).apply {
-                text = type.replaceFirstChar { it.uppercase(Locale.ROOT) }
-                textSize = 12f
-                setPadding(0, 0, 0, 4)
+                text = "${NhentaiTagTranslator.formatNamespaceHeader(this@NhentaiDetailActivity, type)} (${groupTags.size})"
+                textSize = 12.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(0, 0, 0, (4 * density).toInt())
             }
             row.addView(label)
 
-            val hScroll = HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-            }
-            val chipRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
+            val chipGroup = ChipGroup(this).apply {
+                isSingleLine = false
+                chipSpacingHorizontal = (6 * density).toInt()
+                chipSpacingVertical = (4 * density).toInt()
             }
             for (tag in groupTags) {
+                val zh = NhentaiTagTranslator.translateTag(this, tag)
                 val chip = Chip(this).apply {
-                    text = if (tag.count > 0) "${tag.name} (${tag.count})" else tag.name
+                    text = NhentaiTagTranslator.formatChipLabel(tag, zh)
+                    textSize = 12f
                     isCheckable = false
+                    chipMinHeight = 32f * density
+                    setEnsureMinTouchTargetSize(false)
                     setOnClickListener {
                         startActivity(
                             NhentaiBrowseActivity.createIntent(this@NhentaiDetailActivity, tag.toSearchToken())
                         )
                     }
+                    setOnLongClickListener {
+                        showTagInfoDialog(tag, zh)
+                        true
+                    }
                 }
-                val lp = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = 10 }
-                chipRow.addView(chip, lp)
+                chipGroup.addView(chip)
             }
-            hScroll.addView(chipRow)
-            row.addView(hScroll)
+            row.addView(chipGroup)
             tagsContainer.addView(row)
+        }
+    }
+
+    private fun showTagInfoDialog(tag: NhentaiTag, zh: String?) {
+        val nsLabel = NhentaiTagTranslator.formatNamespaceHeader(this, tag.type)
+        val sb = StringBuilder()
+        sb.append(nsLabel).append(": ").append(tag.name)
+        if (!zh.isNullOrBlank()) {
+            sb.append("\n").append(getString(R.string.enh_nhentai_tag_zh_label, zh))
+        }
+        if (tag.count > 0) {
+            sb.append("\n").append(getString(R.string.enh_nhentai_tag_count_label, tag.count))
+        }
+        if (tag.description.isNotBlank()) {
+            sb.append("\n\n").append(tag.description)
+        }
+
+        val token = tag.toSearchToken()
+        AlertDialog.Builder(this)
+            .setTitle(zh?.takeIf { it.isNotBlank() }?.let { "$it · ${tag.name}" } ?: tag.name)
+            .setMessage(sb.toString())
+            .setPositiveButton(R.string.enh_nhentai_tag_action_search) { _, _ ->
+                startActivity(NhentaiBrowseActivity.createIntent(this, token))
+            }
+            .setNeutralButton(R.string.enh_nhentai_tag_action_exclude) { _, _ ->
+                startActivity(NhentaiBrowseActivity.createIntent(this, "-$token"))
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun renderReviewsSection() {
+        val displayCount = totalCommentCount.coerceAtLeast(loadedComments.size)
+        reviewsHeader.text = getString(R.string.enh_nhentai_reviews_header, displayCount)
+        reviewsContainer.removeAllViews()
+
+        if (loadedComments.isEmpty()) {
+            reviewsEmptyView.visibility = View.VISIBLE
+            reviewsToggleBtn.visibility = View.GONE
+            reviewsMoreBtn.visibility = if (commentsPageLoaded == 0) View.VISIBLE else View.GONE
+            reviewsMoreBtn.text = getString(R.string.enh_nhentai_reviews_load_online)
+            reviewsMoreBtn.isEnabled = !isLoadingComments
+            return
+        }
+
+        reviewsEmptyView.visibility = View.GONE
+        val visibleComments = if (commentsExpanded) loadedComments else loadedComments.take(INITIAL_VISIBLE_REVIEWS)
+        val inflater = LayoutInflater.from(this)
+        val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+
+        for (comment in visibleComments) {
+            val itemView = inflater.inflate(R.layout.enh_item_nhentai_comment, reviewsContainer, false)
+            val initialView = itemView.findViewById<TextView>(R.id.enh_nh_comment_initial)
+            val avatarView = itemView.findViewById<ImageView>(R.id.enh_nh_comment_avatar)
+            val authorView = itemView.findViewById<TextView>(R.id.enh_nh_comment_author)
+            val dateView = itemView.findViewById<TextView>(R.id.enh_nh_comment_date)
+            val bodyView = itemView.findViewById<TextView>(R.id.enh_nh_comment_body)
+
+            authorView.text = comment.username
+            initialView.text = comment.username.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+            dateView.text = if (comment.postDateEpochSec > 0L) {
+                dateFmt.format(Date(comment.postDateEpochSec * 1000L))
+            } else {
+                ""
+            }
+            bodyView.text = comment.body
+
+            if (comment.avatarUrl.isNotBlank()) {
+                NhentaiClient.loadAvatar(client, avatarView, comment.avatarUrl)
+            } else {
+                avatarView.setImageDrawable(null)
+            }
+            reviewsContainer.addView(itemView)
+        }
+
+        if (loadedComments.size > INITIAL_VISIBLE_REVIEWS) {
+            reviewsToggleBtn.visibility = View.VISIBLE
+            reviewsToggleBtn.text = if (commentsExpanded) {
+                getString(R.string.enh_nhentai_reviews_collapse)
+            } else {
+                getString(R.string.enh_nhentai_reviews_expand_all, loadedComments.size)
+            }
+        } else {
+            reviewsToggleBtn.visibility = View.GONE
+        }
+
+        val hasMorePages = commentsPageLoaded < commentsTotalPages || loadedComments.size < totalCommentCount
+        if (hasMorePages && (commentsExpanded || loadedComments.size <= INITIAL_VISIBLE_REVIEWS)) {
+            reviewsMoreBtn.visibility = View.VISIBLE
+            reviewsMoreBtn.isEnabled = !isLoadingComments
+            reviewsMoreBtn.text = if (isLoadingComments) {
+                getString(R.string.enh_nhentai_reviews_loading)
+            } else {
+                getString(R.string.enh_nhentai_reviews_load_more)
+            }
+        } else {
+            reviewsMoreBtn.visibility = View.GONE
+        }
+    }
+
+    private fun loadMoreReviews() {
+        if (isLoadingComments) return
+        isLoadingComments = true
+        reviewsMoreBtn.isEnabled = false
+        reviewsMoreBtn.text = getString(R.string.enh_nhentai_reviews_loading)
+        val nextPage = (commentsPageLoaded + 1).coerceAtLeast(1)
+
+        ioExecutor.execute {
+            try {
+                val res = client.fetchComments(galleryId, page = nextPage, perPage = COMMENTS_PAGE_SIZE)
+                mainHandler.post {
+                    if (isFinishing) return@post
+                    isLoadingComments = false
+                    val existingIds = loadedComments.mapTo(HashSet()) { it.id }
+                    for (c in res.comments) {
+                        if (existingIds.add(c.id)) {
+                            loadedComments.add(c)
+                        }
+                    }
+                    commentsPageLoaded = res.currentPage
+                    commentsTotalPages = res.totalPages
+                    totalCommentCount = res.totalCount.coerceAtLeast(loadedComments.size)
+                    commentsExpanded = true
+                    renderReviewsSection()
+                }
+            } catch (e: Throwable) {
+                mainHandler.post {
+                    if (isFinishing) return@post
+                    isLoadingComments = false
+                    renderReviewsSection()
+                    Toast.makeText(
+                        this,
+                        e.message ?: getString(R.string.error_unknown),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
 
@@ -385,6 +577,8 @@ class NhentaiDetailActivity : EhActivity(), NhentaiDownloadManager.Listener {
     companion object {
         const val EXTRA_GALLERY_ID = "extra_gallery_id"
         const val EXTRA_TITLE_HINT = "extra_title_hint"
+        private const val INITIAL_VISIBLE_REVIEWS = 4
+        private const val COMMENTS_PAGE_SIZE = 50
 
         @JvmStatic
         fun createIntent(context: Context, galleryId: Long, titleHint: String? = null): Intent =

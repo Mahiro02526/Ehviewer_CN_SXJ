@@ -247,4 +247,27 @@
     <string name="enh_nhentai_net_dns_cloudflare">DNS 解析：Cloudflare DoH (1.1.1.1)（點擊切換）</string>
     <string name="enh_nhentai_net_dns_google">DNS 解析：Google DoH (8.8.8.8)（點擊切換）</string>
     <string name="enh_nhentai_net_dns_system">DNS 解析：系統預設 DNS（點擊切換）</string>
+
+    <!-- nhentai API v2, Tag Translations, Tag Combos, Metric Sorts & Reviews -->
+    <string name="enh_nhentai_tag_combos_btn">範例</string>
+    <string name="enh_nhentai_tag_combos_inline_prefix">範例組合：</string>
+    <string name="enh_nhentai_tag_combos_dialog_title">搜尋標籤組合範例（點擊即搜）</string>
+    <string name="enh_nhentai_tag_combo_appended">已追加：%1$s</string>
+    <string name="enh_nhentai_search_clear">清空搜尋</string>
+    <string name="enh_nhentai_sort_popular_month">本月熱門</string>
+    <string name="enh_nhentai_sort_most_favorited">高收藏 1k+ ♥</string>
+    <string name="enh_nhentai_sort_hall_of_fame">殿堂收藏 5k+ ♥</string>
+    <string name="enh_nhentai_sort_long_reads">長篇精選 50P+</string>
+    <string name="enh_nhentai_tags_header">全部標籤（共 %1$d 個）</string>
+    <string name="enh_nhentai_tag_zh_label">中文釋義：%1$s</string>
+    <string name="enh_nhentai_tag_count_label">關聯作品：%1$d 部</string>
+    <string name="enh_nhentai_tag_action_search">搜尋此標籤</string>
+    <string name="enh_nhentai_tag_action_exclude">排除 (-標籤)</string>
+    <string name="enh_nhentai_reviews_header">漫畫評論（%1$d）</string>
+    <string name="enh_nhentai_reviews_empty">尚無評論。</string>
+    <string name="enh_nhentai_reviews_expand_all">展開全部（%1$d）</string>
+    <string name="enh_nhentai_reviews_collapse">收合評論</string>
+    <string name="enh_nhentai_reviews_load_more">載入更多評論</string>
+    <string name="enh_nhentai_reviews_load_online">線上載入評論</string>
+    <string name="enh_nhentai_reviews_loading">載入評論中…</string>
 </resources>

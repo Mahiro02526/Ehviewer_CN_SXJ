@@ -247,4 +247,27 @@
     <string name="enh_nhentai_net_dns_cloudflare">DNS Resolver: Cloudflare DoH (1.1.1.1) — Tap to switch</string>
     <string name="enh_nhentai_net_dns_google">DNS Resolver: Google DoH (8.8.8.8) — Tap to switch</string>
     <string name="enh_nhentai_net_dns_system">DNS Resolver: System DNS — Tap to switch</string>
+
+    <!-- nhentai API v2, Tag Translations, Tag Combos, Metric Sorts & Reviews -->
+    <string name="enh_nhentai_tag_combos_btn">Combos</string>
+    <string name="enh_nhentai_tag_combos_inline_prefix">Examples:</string>
+    <string name="enh_nhentai_tag_combos_dialog_title">Example Tag Combinations</string>
+    <string name="enh_nhentai_tag_combo_appended">Appended: %1$s</string>
+    <string name="enh_nhentai_search_clear">Clear search</string>
+    <string name="enh_nhentai_sort_popular_month">Popular Month</string>
+    <string name="enh_nhentai_sort_most_favorited">Favorites 1k+ ♥</string>
+    <string name="enh_nhentai_sort_hall_of_fame">Hall of Fame 5k+ ♥</string>
+    <string name="enh_nhentai_sort_long_reads">Long Reads 50P+</string>
+    <string name="enh_nhentai_tags_header">Tags (%1$d)</string>
+    <string name="enh_nhentai_tag_zh_label">Chinese: %1$s</string>
+    <string name="enh_nhentai_tag_count_label">Galleries: %1$d</string>
+    <string name="enh_nhentai_tag_action_search">Search tag</string>
+    <string name="enh_nhentai_tag_action_exclude">Exclude (-tag)</string>
+    <string name="enh_nhentai_reviews_header">Reviews (%1$d)</string>
+    <string name="enh_nhentai_reviews_empty">No reviews yet.</string>
+    <string name="enh_nhentai_reviews_expand_all">Show all (%1$d)</string>
+    <string name="enh_nhentai_reviews_collapse">Show less</string>
+    <string name="enh_nhentai_reviews_load_more">Load more reviews</string>
+    <string name="enh_nhentai_reviews_load_online">Load online reviews</string>
+    <string name="enh_nhentai_reviews_loading">Loading reviews…</string>
 </resources>

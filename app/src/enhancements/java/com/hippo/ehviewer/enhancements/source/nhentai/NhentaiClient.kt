@@ -24,23 +24,20 @@ import okhttp3.Response
 import okhttp3.dnsoverhttps.DnsOverHttps
 import java.io.File
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Optimized HTTP/2 connection stack, adaptive multi-CDN router, API TTL cache,
- * live node prober, and thumbnail loader for nhentai.net.
- *
- * Key optimizations over a naive per-screen OkHttpClient:
- * - Singleton shared [OkHttpClient] with warm HTTP/2 [ConnectionPool] (16 conns / 5 min keepalive)
- * - Raised [Dispatcher] concurrency (48 total / 12 per host) for rapid preview & page prefetch
- * - 12 MB OkHttp disk cache + short-TTL in-memory API response cache (60s lists, 10m details)
- * - Adaptive EWMA [CdnHostRanker] with exponential quarantine backoff across i1..i7 / t1..t7 shards
- * - Real-time [NhentaiOkHttpEventListener] waterfall telemetry feeding [NetworkLatencyTracker]
+ * Optimized HTTP/2 connection stack, nhentai API v2 client, adaptive multi-CDN router,
+ * persistent thumbnail disk+memory cache with request deduplication, live node prober,
+ * and telemetry tracker for nhentai.net.
  */
 class NhentaiClient(context: Context) {
 
@@ -92,7 +89,8 @@ class NhentaiClient(context: Context) {
     ): NhentaiListResult {
         val safePage = page.coerceAtLeast(1)
         val trimmedQuery = query?.trim().orEmpty()
-        val cacheKey = "${trimmedQuery.lowercase()}|${sort.apiValue}|$safePage"
+        val effectiveQuery = NhentaiParser.composeSearchQuery(trimmedQuery, sort)
+        val cacheKey = "${effectiveQuery.lowercase()}|${sort.name}|$safePage"
         val now = System.currentTimeMillis()
         if (!bypassCache) {
             listApiCache[cacheKey]?.let { entry ->
@@ -102,26 +100,19 @@ class NhentaiClient(context: Context) {
             }
         }
 
-        val candidates: List<Pair<String, Boolean>> = if (trimmedQuery.isEmpty()) {
-            when (sort) {
-                NhentaiSort.RECENT -> listOf(
-                    "${NhentaiParser.BASE_URL}/api/galleries/all?page=$safePage" to true,
-                    "${NhentaiParser.BASE_URL}/api/v2/galleries?page=$safePage" to true,
-                    "${NhentaiParser.BASE_URL}/?page=$safePage" to false
-                )
-                else -> listOf(
-                    "${NhentaiParser.BASE_URL}/api/galleries/search?query=*&sort=${sort.apiValue}&page=$safePage" to true,
-                    "${NhentaiParser.BASE_URL}/api/v2/galleries/search?query=*&sort=${sort.apiValue}&page=$safePage" to true,
-                    "${NhentaiParser.BASE_URL}/search/?q=*&sort=${sort.apiValue}&page=$safePage" to false
-                )
-            }
-        } else {
-            val encoded = URLEncoder.encode(trimmedQuery, "UTF-8")
-            val sortParam = if (sort == NhentaiSort.RECENT) "" else "&sort=${sort.apiValue}"
+        // Hit official nhentai API v2 FIRST (API v1 returns 403 deprecated), with HTML fallback only if needed.
+        val candidates: List<Pair<String, Boolean>> = if (trimmedQuery.isEmpty() && sort == NhentaiSort.RECENT) {
             listOf(
-                "${NhentaiParser.BASE_URL}/api/galleries/search?query=$encoded$sortParam&page=$safePage" to true,
-                "${NhentaiParser.BASE_URL}/api/v2/galleries/search?query=$encoded$sortParam&page=$safePage" to true,
-                "${NhentaiParser.BASE_URL}/search/?q=$encoded$sortParam&page=$safePage" to false
+                "${NhentaiParser.BASE_URL}/api/v2/galleries?page=$safePage&per_page=25" to true,
+                "${NhentaiParser.BASE_URL}/?page=$safePage" to false
+            )
+        } else {
+            val encoded = URLEncoder.encode(effectiveQuery, "UTF-8")
+            val sortParam = "&sort=${sort.apiValue}"
+            val htmlSortParam = if (sort == NhentaiSort.RECENT) "" else sortParam
+            listOf(
+                "${NhentaiParser.BASE_URL}/api/v2/search?query=$encoded$sortParam&page=$safePage" to true,
+                "${NhentaiParser.BASE_URL}/search/?q=$encoded$htmlSortParam&page=$safePage" to false
             )
         }
 
@@ -132,10 +123,15 @@ class NhentaiClient(context: Context) {
                     url = url,
                     accept = if (expectJson) "application/json, text/plain, */*" else "text/html,application/xhtml+xml,*/*;q=0.9"
                 )
-                val parsed = if (expectJson && body.trimStart().startsWith("{")) {
+                var parsed = if (expectJson && (body.trimStart().startsWith("{") || body.trimStart().startsWith("["))) {
                     NhentaiParser.parseGalleryListJson(body, safePage)
                 } else {
                     NhentaiParser.parseGalleryListHtml(body, safePage)
+                }
+                if (sort.sortByFavoritesLocally && parsed.galleries.size > 1) {
+                    parsed = parsed.copy(
+                        galleries = parsed.galleries.sortedByDescending { it.numFavorites }
+                    )
                 }
                 listApiCache[cacheKey] = TimedCacheEntry(parsed, System.currentTimeMillis())
                 return parsed
@@ -159,9 +155,9 @@ class NhentaiClient(context: Context) {
             }
         }
 
+        // Single-roundtrip API v2 detail + initial comments (?include=comments), with HTML fallback
         val candidates = listOf(
-            "${NhentaiParser.BASE_URL}/api/gallery/$galleryId" to true,
-            "${NhentaiParser.BASE_URL}/api/v2/galleries/$galleryId" to true,
+            "${NhentaiParser.BASE_URL}/api/v2/galleries/$galleryId?include=comments" to true,
             "${NhentaiParser.BASE_URL}/g/$galleryId/" to false
         )
 
@@ -188,6 +184,15 @@ class NhentaiClient(context: Context) {
             }
         }
         throw lastError ?: IOException("Gallery #$galleryId not found")
+    }
+
+    @Throws(IOException::class)
+    fun fetchComments(galleryId: Long, page: Int = 1, perPage: Int = 50): NhentaiCommentsResult {
+        val safePage = page.coerceAtLeast(1)
+        val safePerPage = perPage.coerceIn(1, 50)
+        val url = "${NhentaiParser.BASE_URL}/api/v2/galleries/$galleryId/comments?page=$safePage&per_page=$safePerPage"
+        val body = executeTextRequest(url = url, accept = "application/json, text/plain, */*")
+        return NhentaiParser.parseCommentsJson(body, safePage)
     }
 
     @Throws(IOException::class)
@@ -292,7 +297,6 @@ class NhentaiClient(context: Context) {
             httpClient.newCall(request).execute().use { resp ->
                 val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs).coerceAtLeast(1L)
                 val code = resp.code()
-                // CDN roots return 200/301/403/404 once TLS + edge responds; any non-5xx proves live edge RTT
                 if (code in 200..499) {
                     hostRanker.recordSuccess(host, elapsedMs, code)
                 } else {
@@ -352,9 +356,10 @@ class NhentaiClient(context: Context) {
         private const val LIST_CACHE_TTL_MS = 60_000L
         private const val DETAIL_CACHE_TTL_MS = 10 * 60_000L
         private const val PREWARM_COOLDOWN_MS = 90_000L
+        private const val THUMB_DISK_CACHE_MAX_BYTES = 40L * 1024L * 1024L
 
         private val mainHandler = Handler(Looper.getMainLooper())
-        private val thumbExecutor = Executors.newFixedThreadPool(6)
+        private val thumbExecutor = Executors.newFixedThreadPool(10)
         private val probeExecutor = Executors.newFixedThreadPool(6)
 
         val latencyTracker = NetworkLatencyTracker(maxSamples = 60)
@@ -363,15 +368,20 @@ class NhentaiClient(context: Context) {
 
         private val listApiCache = ConcurrentHashMap<String, TimedCacheEntry<NhentaiListResult>>()
         private val detailApiCache = ConcurrentHashMap<Long, TimedCacheEntry<NhentaiGalleryDetail>>()
-        private val inFlightThumbs = ConcurrentHashMap<String, Boolean>()
+        private val inFlightThumbTargets =
+            ConcurrentHashMap<String, CopyOnWriteArrayList<WeakReference<ImageView>>>()
 
         @Volatile
         private var sharedHttpClient: OkHttpClient? = null
         @Volatile
+        private var thumbDiskCacheDir: File? = null
+        @Volatile
         private var lastPrewarmMs: Long = 0L
+        @Volatile
+        private var lastDiskTrimMs: Long = 0L
 
         private val thumbMemoryCache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(
-            (Runtime.getRuntime().maxMemory() / 1024L / 14L).toInt().coerceIn(6144, 32768)
+            (Runtime.getRuntime().maxMemory() / 1024L / 12L).toInt().coerceIn(8192, 40960)
         ) {
             override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
         }
@@ -382,6 +392,7 @@ class NhentaiClient(context: Context) {
                     hostRanker.pinnedImageHost = EnhancementSettings.getNhentaiPinnedImageHost(appContext)
                     hostRanker.pinnedThumbHost = EnhancementSettings.getNhentaiPinnedThumbHost(appContext)
                     dnsCache.configure(appContext, EnhancementSettings.getNhentaiDnsMode(appContext))
+                    thumbDiskCacheDir = File(appContext.cacheDir, "nhentai_thumb_cache").apply { mkdirs() }
 
                     val dispatcher = Dispatcher().apply {
                         maxRequests = 48
@@ -389,9 +400,6 @@ class NhentaiClient(context: Context) {
                     }
                     val cacheDir = File(appContext.cacheDir, "nhentai_http_cache")
                     val diskCache = Cache(cacheDir, 12L * 1024L * 1024L)
-                    // Build a clean TLS 1.3 + SNI OkHttpClient (never inheriting EH's SNI-stripping
-                    // EhSSLSocketFactory or EH cookie store, which break Cloudflare/nhentai TLS),
-                    // while preserving the user's configured proxy selector and adding TTL IPv4-first DNS.
                     OkHttpClient.Builder()
                         .dispatcher(dispatcher)
                         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
@@ -473,15 +481,12 @@ class NhentaiClient(context: Context) {
                         doh.lookup(hostname).takeIf { it.isNotEmpty() }
                             ?: throw java.net.UnknownHostException("Empty DoH answer for $hostname")
                     } catch (uhe: java.net.UnknownHostException) {
-                        // Authoritative NXDOMAIN from DoH has cause == null; do NOT fall back to poisoned System DNS.
-                        // Only back off DoH when the DoH HTTPS transport itself failed (cause != null).
                         if (uhe.cause == null) {
                             throw uhe
                         }
                         dohBackoffUntilMs = now + 60_000L
                         Dns.SYSTEM.lookup(hostname)
                     } catch (_: Throwable) {
-                        // Back off DoH for 60s if blocked on current network, falling back immediately to System DNS
                         dohBackoffUntilMs = now + 60_000L
                         Dns.SYSTEM.lookup(hostname)
                     }
@@ -489,7 +494,6 @@ class NhentaiClient(context: Context) {
                     Dns.SYSTEM.lookup(hostname)
                 }
 
-                // Prefer IPv4 first to avoid multi-second Happy-Eyeballs stalls on broken IPv6 networks
                 val ordered = resolved.sortedBy { if (it is Inet4Address) 0 else 1 }
                 if (ordered.isNotEmpty()) {
                     cache[hostname] = DnsEntry(ordered, now)
@@ -526,6 +530,7 @@ class NhentaiClient(context: Context) {
             try {
                 sharedHttpClient?.cache()?.evictAll()
                 sharedHttpClient?.connectionPool()?.evictAll()
+                thumbDiskCacheDir?.listFiles()?.forEach { it.delete() }
             } catch (_: Throwable) {
             }
         }
@@ -540,44 +545,180 @@ class NhentaiClient(context: Context) {
             EnhancementSettings.setNhentaiPinnedThumbHost(context, host)
         }
 
+        /**
+         * Loads a gallery/page thumbnail with:
+         * - Instant L1 memory cache hit
+         * - Fast L2 local disk cache (40 MB LRU)
+         * - Per-URL in-flight deduplication across recycled ImageViews
+         * - Stale-view cancellation before hitting network
+         * - Automatic multi-CDN + extension fallback (`.webp` / `.jpg` / `.png`)
+         */
         fun loadThumb(client: NhentaiClient, imageView: ImageView, thumbUrl: String) {
-            imageView.tag = thumbUrl
-            if (thumbUrl.isBlank()) {
+            loadCachedImage(
+                client = client,
+                imageView = imageView,
+                imageUrl = thumbUrl,
+                isThumb = true,
+                maxWidth = 640,
+                maxHeight = 960
+            )
+        }
+
+        /**
+         * Loads a comment poster avatar from `i*.nhentai.net/avatars/...` using the same cache/dedup pipeline.
+         */
+        fun loadAvatar(client: NhentaiClient, imageView: ImageView, avatarUrl: String) {
+            loadCachedImage(
+                client = client,
+                imageView = imageView,
+                imageUrl = avatarUrl,
+                isThumb = false,
+                maxWidth = 160,
+                maxHeight = 160
+            )
+        }
+
+        private fun loadCachedImage(
+            client: NhentaiClient,
+            imageView: ImageView,
+            imageUrl: String,
+            isThumb: Boolean,
+            maxWidth: Int,
+            maxHeight: Int
+        ) {
+            imageView.tag = imageUrl
+            if (imageUrl.isBlank()) {
                 imageView.setImageDrawable(null)
                 return
             }
-            val cached = thumbMemoryCache.get(thumbUrl)
+            val cached = thumbMemoryCache.get(imageUrl)
             if (cached != null && !cached.isRecycled) {
                 imageView.setImageBitmap(cached)
                 return
             }
             imageView.setImageDrawable(null)
+
+            val newList = CopyOnWriteArrayList<WeakReference<ImageView>>()
+            val existing = inFlightThumbTargets.putIfAbsent(imageUrl, newList)
+            val targets = existing ?: newList
+            targets.add(WeakReference(imageView))
+            if (existing != null) {
+                // Already in flight — this ImageView will receive the decoded bitmap when it finishes
+                return
+            }
+
             thumbExecutor.execute {
                 try {
-                    val candidates = NhentaiParser.buildThumbCandidates(thumbUrl)
-                    val (bytes, _) = client.downloadImageBytes(candidates, isThumb = true)
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                    var sample = 1
-                    while (opts.outWidth / sample > 640 || opts.outHeight / sample > 960) {
-                        sample *= 2
+                    // Check if at least one bound ImageView still wants this URL before starting network I/O
+                    if (!hasActiveTarget(targets, imageUrl)) return@execute
+
+                    val bytes = readDiskThumb(imageUrl) ?: run {
+                        val candidates = if (isThumb) {
+                            NhentaiParser.buildThumbCandidates(imageUrl)
+                        } else {
+                            NhentaiParser.buildAvatarCandidates(imageUrl)
+                        }
+                        val (downloaded, _) = client.downloadImageBytes(candidates, isThumb = isThumb)
+                        writeDiskThumb(imageUrl, downloaded)
+                        downloaded
                     }
-                    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
-                    if (bmp != null) {
-                        thumbMemoryCache.put(thumbUrl, bmp)
-                        mainHandler.post {
-                            if (imageView.tag == thumbUrl) {
-                                imageView.setImageBitmap(bmp)
+
+                    val bmp = decodeSampledBitmap(bytes, maxWidth, maxHeight) ?: return@execute
+                    thumbMemoryCache.put(imageUrl, bmp)
+                    mainHandler.post {
+                        for (ref in targets) {
+                            val iv = ref.get() ?: continue
+                            if (iv.tag == imageUrl) {
+                                iv.setImageBitmap(bmp)
                             }
                         }
                     }
                 } catch (_: Throwable) {
-                    // Best-effort thumbnail; leave placeholder
+                    // Best-effort image load; leave placeholder cleanly
                 } finally {
-                    inFlightThumbs.remove(thumbUrl)
+                    inFlightThumbTargets.remove(imageUrl)
                 }
             }
+        }
+
+        private fun hasActiveTarget(
+            targets: CopyOnWriteArrayList<WeakReference<ImageView>>,
+            url: String
+        ): Boolean {
+            for (ref in targets) {
+                val iv = ref.get()
+                if (iv != null && iv.tag == url) return true
+            }
+            return false
+        }
+
+        private fun decodeSampledBitmap(bytes: ByteArray, maxW: Int, maxH: Int): Bitmap? {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+            var sample = 1
+            while (opts.outWidth / sample > maxW || opts.outHeight / sample > maxH) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+        }
+
+        private fun diskCacheFile(url: String): File? {
+            val dir = thumbDiskCacheDir ?: return null
+            val key = sha256Short(url)
+            return File(dir, "$key.img")
+        }
+
+        private fun readDiskThumb(url: String): ByteArray? {
+            return try {
+                val f = diskCacheFile(url) ?: return null
+                if (!f.isFile || f.length() <= 0L) return null
+                f.setLastModified(System.currentTimeMillis())
+                f.readBytes()
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        private fun writeDiskThumb(url: String, bytes: ByteArray) {
+            try {
+                val dir = thumbDiskCacheDir ?: return
+                if (!dir.exists()) dir.mkdirs()
+                val f = diskCacheFile(url) ?: return
+                val tmp = File(dir, "${f.name}.tmp")
+                tmp.writeBytes(bytes)
+                tmp.renameTo(f)
+                maybeTrimDiskCache(dir)
+            } catch (_: Throwable) {
+            }
+        }
+
+        private fun maybeTrimDiskCache(dir: File) {
+            val now = System.currentTimeMillis()
+            if (now - lastDiskTrimMs < 30_000L) return
+            lastDiskTrimMs = now
+            val files = dir.listFiles() ?: return
+            var total = 0L
+            for (f in files) total += f.length()
+            if (total <= THUMB_DISK_CACHE_MAX_BYTES) return
+            val sorted = files.sortedBy { it.lastModified() }
+            val target = (THUMB_DISK_CACHE_MAX_BYTES * 3L) / 4L
+            for (f in sorted) {
+                if (total <= target) break
+                val len = f.length()
+                if (f.delete()) total -= len
+            }
+        }
+
+        private fun sha256Short(input: String): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            val digest = md.digest(input.toByteArray(Charsets.UTF_8))
+            val sb = StringBuilder(32)
+            for (i in 0 until 16) {
+                sb.append(String.format("%02x", digest[i]))
+            }
+            return sb.toString()
         }
     }
 }

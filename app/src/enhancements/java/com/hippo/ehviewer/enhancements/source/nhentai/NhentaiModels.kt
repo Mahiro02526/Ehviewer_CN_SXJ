@@ -3,11 +3,19 @@ package com.hippo.ehviewer.enhancements.source.nhentai
 import java.io.IOException
 import java.util.Locale
 
-enum class NhentaiSort(val apiValue: String) {
-    RECENT("recent"),
+enum class NhentaiSort(
+    val apiValue: String,
+    val queryFilter: String? = null,
+    val sortByFavoritesLocally: Boolean = false
+) {
+    RECENT("date"),
     POPULAR("popular"),
+    POPULAR_MONTH("popular-month"),
     POPULAR_WEEK("popular-week"),
-    POPULAR_TODAY("popular-today")
+    POPULAR_TODAY("popular-today"),
+    MOST_FAVORITED("popular", queryFilter = "favorites:>=1000", sortByFavoritesLocally = true),
+    HALL_OF_FAME("popular", queryFilter = "favorites:>=5000", sortByFavoritesLocally = true),
+    LONG_READS("popular", queryFilter = "pages:>=50", sortByFavoritesLocally = false)
 }
 
 data class NhentaiPageSpec(
@@ -23,7 +31,8 @@ data class NhentaiTag(
     val id: Long,
     val type: String, // parody, character, tag, artist, group, language, category
     val name: String,
-    val count: Int = 0
+    val count: Int = 0,
+    val description: String = ""
 ) {
     fun toSearchToken(): String {
         val cleanName = name.trim()
@@ -32,13 +41,30 @@ data class NhentaiTag(
     }
 }
 
+data class NhentaiComment(
+    val id: Long,
+    val galleryId: Long,
+    val username: String,
+    val avatarUrl: String,
+    val postDateEpochSec: Long,
+    val body: String
+)
+
+data class NhentaiCommentsResult(
+    val comments: List<NhentaiComment>,
+    val currentPage: Int,
+    val totalPages: Int,
+    val totalCount: Int
+)
+
 data class NhentaiGallerySummary(
     val id: Long,
     val mediaId: String,
     val title: String,
     val thumbUrl: String,
     val languageCode: String?, // EN, ZH, JP, or null
-    val numPages: Int
+    val numPages: Int,
+    val numFavorites: Int = 0
 )
 
 data class NhentaiGalleryDetail(
@@ -53,7 +79,9 @@ data class NhentaiGalleryDetail(
     val tags: List<NhentaiTag>,
     val numFavorites: Int,
     val uploadDateEpochSec: Long,
-    val languageCode: String?
+    val languageCode: String?,
+    val comments: List<NhentaiComment> = emptyList(),
+    val commentCount: Int = comments.size
 ) {
     val displayTitle: String
         get() = titlePretty.ifBlank { titleEnglish.ifBlank { titleJapanese.ifBlank { "#$id" } } }
